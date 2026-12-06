@@ -1,0 +1,206 @@
+import { expect, test } from '@playwright/test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { PDFDocument } from 'pdf-lib';
+
+const fixture = (name: string) => path.resolve('tmp', name);
+const infoKeys = (doc: PDFDocument) =>
+  (doc as unknown as { getInfoDict: () => { keys: () => unknown[] } }).getInfoDict().keys();
+
+async function extractText(bytes: Uint8Array): Promise<string> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.js')) as any;
+  const doc = await pdfjs.getDocument({
+    data: bytes,
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    useSystemFonts: true
+  }).promise;
+  const parts: string[] = [];
+  for (let index = 1; index <= doc.numPages; index += 1) {
+    const page = await doc.getPage(index);
+    const content = await page.getTextContent();
+    parts.push(content.items.map((item: { str?: string }) => item.str ?? '').join(' '));
+  }
+  await doc.destroy();
+  return parts.join(' ');
+}
+
+test('home exposes all three tools and the navigation rail', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.home-title')).toContainText('finished');
+  await expect(page.getByRole('link', { name: 'Merge', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Optimize', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cut & Stack', exact: true }).first()).toBeVisible();
+  await expect(page.locator('.nav-rail')).toBeVisible();
+});
+
+test('merge combines PDFs, strips metadata, and downloads a real PDF', async ({ page }) => {
+  await page.goto('/#/merge');
+  await page.locator('.merge-page > input[type=file]').setInputFiles(fixture('simple-text.pdf'));
+  await expect(page.locator('.merge-dock')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('8 pages', { exact: true }).first()).toBeVisible();
+  await page.locator('.merge-dock button.btn--merge').click();
+  await expect(page.getByRole('heading', { name: 'Ready.' })).toBeVisible({ timeout: 30_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const downloadPath = await download.path();
+  expect(downloadPath).toBeTruthy();
+  const bytes = await fs.readFile(downloadPath!);
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(8);
+  expect(doc.getTitle()).toBeUndefined();
+  expect(doc.getAuthor()).toBeUndefined();
+  expect(doc.getSubject()).toBeUndefined();
+  expect(infoKeys(doc)).toHaveLength(0);
+  expect(bytes.byteLength).toBeLessThan(50_000);
+});
+
+test('merge recompresses and deduplicates repeated images', async ({ page }) => {
+  await page.goto('/#/merge');
+  await page.locator('.merge-page > input[type=file]').setInputFiles(fixture('image-heavy.pdf'));
+  await expect(page.locator('.merge-dock')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.merge-dock button.btn--merge').click();
+  await expect(page.getByRole('heading', { name: 'Ready.' })).toBeVisible({ timeout: 60_000 });
+  const sizeText = await page.locator('.stats .stat').nth(1).innerText();
+  expect(sizeText).not.toContain('3.2 MB');
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const outputPath = await download.path();
+  expect(outputPath).toBeTruthy();
+  const output = await fs.stat(outputPath!);
+  expect(output.size).toBeLessThan(1_000_000);
+});
+
+test('tool navigation preserves the merge desk', async ({ page }) => {
+  await page.goto('/#/merge');
+  await page.locator('.merge-page > input[type=file]').setInputFiles(fixture('simple-text.pdf'));
+  await expect(page.locator('.merge-dock')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.nav-rail .nav-item', { hasText: 'Optimize' }).click();
+  await expect(page.locator('.page-title')).toContainText('Optimize');
+  await page.locator('.nav-rail .nav-item', { hasText: 'Merge' }).click();
+  await expect(page.locator('.page-title')).toContainText('Merge');
+  await expect(page.locator('.merge-dock')).toBeVisible();
+  await expect(page.getByText('8 pages', { exact: true }).first()).toBeVisible();
+});
+
+test('optimizer shrinks an image-heavy PDF in smart mode', async ({ page }) => {
+  await page.goto('/#/optimize');
+  await page.locator('.optimize-page > input[type=file]').setInputFiles(fixture('image-heavy.pdf'));
+  await expect(page.getByText('image-heavy.pdf')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^Optimize$/ }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.optimize-result__hero')).toContainText('Smaller.');
+  await expect(page.locator('.optimize-result__stats')).toContainText('84%');
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const bytes = await fs.readFile((await download.path())!);
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(6);
+  expect(bytes.byteLength).toBeLessThan(1_000_000);
+});
+
+test('optimizer preserves vector text and drops metadata', async ({ page }) => {
+  await page.goto('/#/optimize');
+  await page.locator('.optimize-page > input[type=file]').setInputFiles(fixture('simple-text.pdf'));
+  await expect(page.getByText('simple-text.pdf')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^Optimize$/ }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible({ timeout: 60_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const bytes = new Uint8Array(await fs.readFile((await download.path())!));
+  const extracted = await extractText(bytes);
+  expect(extracted).toContain('The quick brown fox');
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(8);
+  expect(infoKeys(doc)).toHaveLength(0);
+});
+
+test('cut and stack demo auto-builds front and back sheets', async ({ page }) => {
+  await page.goto('/#/cut-stack');
+  await page.getByRole('button', { name: /Demo/ }).click();
+  await expect(page.getByText(/2 sheets/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Sheet 1', { exact: true })).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const bytes = new Uint8Array(await fs.readFile((await download.path())!));
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(4);
+  expect(infoKeys(doc)).toHaveLength(0);
+  const text = await extractText(bytes);
+  expect(text).toContain('DEMO PAGE 1');
+  expect(text).toContain('DEMO PAGE 5');
+});
+
+test('Word documents become paginated, selectable PDFs', async ({ page }) => {
+  await page.goto('/#/merge');
+  await page.locator('.merge-page > input[type=file]').setInputFiles(fixture('bindery-word-test.docx'));
+  await expect(page.locator('.merge-dock')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('2 pages · 5.6 KB').first()).toBeVisible();
+  await page.locator('.merge-dock button.btn--merge').click();
+  await expect(page.getByRole('heading', { name: 'Ready.' })).toBeVisible({ timeout: 30_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const bytes = await fs.readFile((await download.path())!);
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(2);
+  expect(infoKeys(doc)).toHaveLength(0);
+  expect(bytes.byteLength).toBeLessThan(200_000);
+});
+
+test('OCR adds searchable text and exports the recognized words', async ({ page }) => {
+  test.slow();
+  await page.goto('/#/optimize');
+  await page.locator('.optimize-page > input[type=file]').setInputFiles(fixture('scanned-text.pdf'));
+  await expect(page.getByText('scanned-text.pdf')).toBeVisible({ timeout: 30_000 });
+  await page.locator('#opt-ocr').check();
+  await page.getByRole('button', { name: /^All$/ }).click();
+  await page.getByRole('button', { name: /^Optimize$/ }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText(/OCR ·/)).toBeVisible();
+  const textDownloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /OCR text/ }).click();
+  const textDownload = await textDownloadPromise;
+  const text = await fs.readFile((await textDownload.path())!, 'utf8');
+  expect(text.toLowerCase()).toContain('quick brown fox');
+
+  const pdfDownloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const pdfDownload = await pdfDownloadPromise;
+  const bytes = new Uint8Array(await fs.readFile((await pdfDownload.path())!));
+  const extracted = await extractText(bytes);
+  const normalized = extracted.toLowerCase().replace(/\s+/g, ' ');
+  expect(normalized).toContain('quick brown fox');
+  expect(normalized).toContain('bindery scanned sample');
+});
+
+test('mobile navigation reaches every tool', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('.mobile-nav')).toBeVisible();
+  await expect(page.locator('.nav-rail')).toBeHidden();
+  await page.locator('.mobile-nav__item', { hasText: 'Optimize' }).click();
+  await expect(page).toHaveURL(/#\/optimize/);
+  await expect(page.locator('.page-title')).toContainText('Optimize');
+  await page.locator('.mobile-nav__item', { hasText: 'Cut & Stack' }).click();
+  await expect(page).toHaveURL(/#\/cut-stack/);
+  await expect(page.locator('.page-title')).toContainText('Cut & stack');
+});
+
+test('password-protected PDFs prompt in place and produce an unlocked result', async ({ page }) => {
+  await page.goto('/#/optimize');
+  await page.locator('.optimize-page > input[type=file]').setInputFiles(path.resolve('tests/fixtures/protected.pdf'));
+  await expect(page.getByRole('heading', { name: 'Password' })).toBeVisible();
+  await page.locator('dialog[open] input[type=password]').fill('bindery');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.getByText('protected.pdf')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: /^Optimize$/ }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByText('Rasterized')).toBeVisible();
+});

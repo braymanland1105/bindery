@@ -1,0 +1,15 @@
+#bindDocxStage {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  width: 1400px;
+  background: #ffffff;
+  z-index: -1;
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  line-height: normal;
+}
+#bindDocxStage img { max-width: none; }
+#bindDocxStage .docx-wrapper { background: #ffffff !important; padding: 0 !important; }
+#bindDocxStage .docx-wrapper > section.docx { box-shadow: none !important; margin: 0 !important; }
+#bindDocxStage .docx span { white-space: break-spaces !important; overflow-wrap: normal !important; word-break: normal !important; }

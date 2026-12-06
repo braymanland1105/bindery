@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-ssr
+.vite
+*.local
+.DS_Store
+playwright-report
+test-results
+
+tmp
+
+
+# Original tools kept locally for reference only
+old-applications/
+
