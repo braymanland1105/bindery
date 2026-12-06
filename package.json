@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Bindery — a local-first PDF workshop for merging, optimizing, and cut-and-stack imposition.",
+  "description": "Bindery - a local-first document workshop for merging PDFs and Word documents, optimizing, and cut-and-stack imposition.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

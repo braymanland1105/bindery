@@ -129,6 +129,20 @@ html[data-theme='dark'] .btn--merge {
   --btn-bg: color-mix(in srgb, var(--tool-merge) 88%, #000);
 }
 
+.btn--word {
+  --btn-bg: var(--tool-word);
+  --btn-fg: #fff;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--tool-word) 30%, transparent);
+}
+
+html[data-theme='dark'] .btn--word {
+  --btn-fg: #0b2a4a;
+}
+
+.btn--word:hover {
+  --btn-bg: color-mix(in srgb, var(--tool-word) 88%, #000);
+}
+
 .btn--impose {
   --btn-bg: var(--tool-impose);
   --btn-fg: #fff;
@@ -266,6 +280,11 @@ html[data-theme='dark'] .btn--optimize {
 .icon-badge--merge {
   background: var(--tool-merge-container);
   color: var(--tool-merge-ink);
+}
+
+.icon-badge--word {
+  background: var(--tool-word-container);
+  color: var(--tool-word-ink);
 }
 
 .icon-badge--optimize {
@@ -605,6 +624,11 @@ input[type='range'] {
   color: var(--tool-merge-ink);
 }
 
+.dropzone--word .dropzone__icon {
+  background: var(--tool-word-container);
+  color: var(--tool-word-ink);
+}
+
 .dropzone--optimize .dropzone__icon {
   background: var(--tool-optimize-container);
   color: var(--tool-optimize-ink);
@@ -631,6 +655,10 @@ input[type='range'] {
   border-radius: inherit;
   background: var(--primary);
   transition: width 0.25s var(--ease-out);
+}
+
+.progress--word .progress__bar {
+  background: var(--tool-word);
 }
 
 .progress--optimize .progress__bar {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MergePage, MergeSource } from './engine';
+import type { PreviewPage, PreviewSource } from '../../lib/previewTypes';
 import { cachedThumbnail, requestThumbnail } from './thumbnailQueue';
 import { Icon } from '../../components/ui';
 
@@ -10,8 +10,8 @@ export function PageThumb({
   alt,
   width = 420
 }: {
-  source: MergeSource | null;
-  page: MergePage;
+  source: PreviewSource | null;
+  page: PreviewPage;
   className?: string;
   alt: string;
   width?: number;

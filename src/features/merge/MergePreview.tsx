@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MergePage, MergeSource } from './engine';
+import type { PreviewPage, PreviewSource } from '../../lib/previewTypes';
 import { Icon, IconButton, Modal } from '../../components/ui';
 import { renderPdfPage } from '../../lib/pdfjs';
 
@@ -17,14 +17,14 @@ export function MergePreview({
   onRotate
 }: {
   open: boolean;
-  page: MergePage | null;
-  source: MergeSource | null;
+  page: PreviewPage | null;
+  source: PreviewSource | null;
   index: number;
   total: number;
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onRotate: () => void;
+  onRotate?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(0);
@@ -89,7 +89,7 @@ export function MergePreview({
   const sourceLabel = page?.blank || page?.sourceId === 'blank'
     ? 'Blank page'
     : source
-      ? `${source.name} · source page ${(page?.srcIndex ?? 0) + 1}`
+      ? `Source page ${(page?.srcIndex ?? 0) + 1}`
       : 'Page preview';
 
   const zoomStyle =
@@ -125,7 +125,7 @@ export function MergePreview({
             </span>
           </div>
           <div className="preview-tools">
-            <IconButton icon="rotate_right" label="Rotate this page 90 degrees" onClick={onRotate} />
+            {onRotate ? <IconButton icon="rotate_right" label="Rotate this page 90 degrees" onClick={onRotate} /> : null}
             <IconButton icon="close" label="Close preview" onClick={onClose} />
           </div>
         </div>

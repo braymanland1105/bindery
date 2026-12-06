@@ -17,7 +17,7 @@ export function DropZone({
   multiple?: boolean;
   title?: string;
   subtitle?: string;
-  tone?: 'default' | 'merge' | 'optimize' | 'impose';
+  tone?: 'default' | 'merge' | 'word' | 'optimize' | 'impose';
   compact?: boolean;
   disabled?: boolean;
   inputLabel?: string;
@@ -106,7 +106,7 @@ export function PageHead({
 }: {
   title: string;
   icon: string;
-  tone?: 'merge' | 'optimize' | 'impose';
+  tone?: 'merge' | 'word' | 'optimize' | 'impose';
   actions?: React.ReactNode;
 }) {
   return (

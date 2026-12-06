@@ -12,6 +12,15 @@ const tools = [
     art: 'merge'
   },
   {
+    to: '/word',
+    tone: 'word',
+    icon: 'description',
+    title: 'Word',
+    copy: 'DOCX · in order',
+    action: 'Word',
+    art: 'word'
+  },
+  {
     to: '/optimize',
     tone: 'optimize',
     icon: 'bolt',
@@ -56,6 +65,24 @@ function ToolArt({ type }: { type: string }) {
       </div>
     );
   }
+  if (type === 'word') {
+    return (
+      <div className="home-art home-art--word" aria-hidden="true">
+        <div className="art-page art-page--a">
+          <span className="art-tag art-tag--word" aria-hidden="true" />
+          <i />
+          <i />
+          <i />
+        </div>
+        <div className="art-page art-page--b">
+          <span className="art-tag art-tag--word" aria-hidden="true" />
+          <i />
+          <i />
+        </div>
+        <span className="art-bubble"><Icon name="description" /></span>
+      </div>
+    );
+  }
   if (type === 'optimize') {
     return (
       <div className="home-art home-art--optimize" aria-hidden="true">
@@ -93,7 +120,7 @@ export default function HomePage() {
       <section className="home-hero">
         <div className="home-hero__copy">
           <h1 className="home-title">
-            PDFs,
+            Documents,
             <br />
             <span className="accent">finished.</span>
           </h1>

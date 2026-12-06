@@ -119,4 +119,31 @@ zip.file('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="y
 
 const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 fs.writeFileSync(path.join(out, 'bindery-word-test.docx'), bytes);
-console.log('docx bytes', bytes.length);
+
+const secondZip = await JSZip.loadAsync(bytes);
+const secondDocument = (await secondZip.file('word/document.xml').async('string'))
+  .replace('Bindery Word Test', 'Second Word Test')
+  .replace(
+    'This Word document is being rebuilt as a real vector PDF, with selectable text and live layout.',
+    'This is the second Word document in the merge test.'
+  )
+  .replace('Bold blue run', 'Second bold run')
+  .replace('Small table', 'Second table')
+  .replace('<w:t>Second page</w:t>', '<w:t>Second document page</w:t>')
+  .replace(
+    'Page break support, fonts, spacing, and selectable text should all survive.',
+    'The second document follows the first with its own page and layout.'
+  );
+secondZip.file('word/document.xml', secondDocument);
+const secondStyles = (await secondZip.file('word/styles.xml').async('string'))
+  .replace('3A32A6', '7A4E00')
+  .replace('006A67', '6B2C5E');
+secondZip.file('word/styles.xml', secondStyles);
+secondZip.file(
+  'docProps/core.xml',
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Second Word Title</dc:title><dc:creator>Second Word Author</dc:creator></cp:coreProperties>'
+);
+secondZip.file('word/media/image1.png', makePng(320, 180));
+const secondBytes = await secondZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+fs.writeFileSync(path.join(out, 'bindery-word-test-2.docx'), secondBytes);
+console.log('docx bytes', bytes.length, secondBytes.length);

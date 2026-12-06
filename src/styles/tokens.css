@@ -52,6 +52,9 @@
   --tool-merge: #4c46b8;
   --tool-merge-container: #e4dfff;
   --tool-merge-ink: #10006b;
+  --tool-word: #2f5f9e;
+  --tool-word-container: #d7e6fa;
+  --tool-word-ink: #0b2a4a;
   --tool-optimize: #8a5100;
   --tool-optimize-container: #ffdcbe;
   --tool-optimize-ink: #2c1600;
@@ -133,6 +136,9 @@ html[data-theme='dark'] {
   --tool-merge: #c5c0ff;
   --tool-merge-container: #3a32a6;
   --tool-merge-ink: #e4dfff;
+  --tool-word: #a8c8ff;
+  --tool-word-container: #1d3557;
+  --tool-word-ink: #d7e6fa;
   --tool-optimize: #ffb86b;
   --tool-optimize-container: #693c00;
   --tool-optimize-ink: #ffdcbe;

@@ -320,6 +320,11 @@ a {
   color: var(--tool-merge-ink);
 }
 
+.nav-item--word.is-active .icon {
+  background: var(--tool-word-container);
+  color: var(--tool-word-ink);
+}
+
 .nav-item--optimize.is-active .icon {
   background: var(--tool-optimize-container);
   color: var(--tool-optimize-ink);
@@ -372,6 +377,11 @@ a {
 .eyebrow--merge {
   background: var(--tool-merge-container);
   color: var(--tool-merge-ink);
+}
+
+.eyebrow--word {
+  background: var(--tool-word-container);
+  color: var(--tool-word-ink);
 }
 
 .eyebrow--optimize {
@@ -501,7 +511,7 @@ hr {
     bottom: max(10px, env(safe-area-inset-bottom));
     height: 66px;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: center;
     gap: 2px;
     padding: 5px;
@@ -515,6 +525,7 @@ hr {
 
   .mobile-nav__item {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -532,8 +543,15 @@ hr {
 
   .mobile-nav__item .icon {
     font-size: 23px;
-    padding: 3px 14px;
+    padding: 3px 11px;
     border-radius: var(--radius-full);
+  }
+
+  .mobile-nav__item span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mobile-nav__item.is-active {
@@ -551,6 +569,11 @@ hr {
     color: var(--tool-merge-ink);
   }
 
+  .mobile-nav__item--word.is-active .icon {
+    background: var(--tool-word-container);
+    color: var(--tool-word-ink);
+  }
+
   .mobile-nav__item--optimize.is-active .icon {
     background: var(--tool-optimize-container);
     color: var(--tool-optimize-ink);
@@ -559,6 +582,10 @@ hr {
   .mobile-nav__item--impose.is-active .icon {
     background: var(--tool-impose-container);
     color: var(--tool-impose-ink);
+  }
+
+  .mobile-nav__item {
+    font-size: 9.5px;
   }
 
   .page-head {
@@ -642,6 +669,11 @@ hr {
 .page-head__badge--merge {
   background: var(--tool-merge-container);
   color: var(--tool-merge-ink);
+}
+
+.page-head__badge--word {
+  background: var(--tool-word-container);
+  color: var(--tool-word-ink);
 }
 
 .page-head__badge--optimize {

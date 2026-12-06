@@ -1,5 +1,5 @@
 import { PDFDocument, PDFName, PDFString, degrees, rgb, StandardFonts } from 'pdf-lib';
-import { convertWord } from './wordBridge';
+import { convertWord } from '../../lib/wordBridge';
 import {
   openPdfWithPassword,
   PdfPasswordCancelled,

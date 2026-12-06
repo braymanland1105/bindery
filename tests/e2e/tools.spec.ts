@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
+import JSZip from 'jszip';
 
 const fixture = (name: string) => path.resolve('tmp', name);
 const infoKeys = (doc: PDFDocument) =>
@@ -26,10 +27,11 @@ async function extractText(bytes: Uint8Array): Promise<string> {
   return parts.join(' ');
 }
 
-test('home exposes all three tools and the navigation rail', async ({ page }) => {
+test('home exposes every tool and the navigation rail', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.home-title')).toContainText('finished');
   await expect(page.getByRole('link', { name: 'Merge', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Word', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Optimize', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Cut & Stack', exact: true }).first()).toBeVisible();
   await expect(page.locator('.nav-rail')).toBeVisible();
@@ -185,6 +187,9 @@ test('mobile navigation reaches every tool', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.mobile-nav')).toBeVisible();
   await expect(page.locator('.nav-rail')).toBeHidden();
+  await page.locator('.mobile-nav__item', { hasText: 'Word' }).click();
+  await expect(page).toHaveURL(/#\/word/);
+  await expect(page.locator('.page-title')).toContainText('Word');
   await page.locator('.mobile-nav__item', { hasText: 'Optimize' }).click();
   await expect(page).toHaveURL(/#\/optimize/);
   await expect(page.locator('.page-title')).toContainText('Optimize');
@@ -203,4 +208,64 @@ test('password-protected PDFs prompt in place and produce an unlocked result', a
   await page.getByRole('button', { name: /^Optimize$/ }).click();
   await expect(page.locator('dialog[open]')).toBeVisible({ timeout: 120_000 });
   await expect(page.getByText('Rasterized')).toBeVisible();
+});
+
+
+test('word merges DOCX files in order with page previews', async ({ page }) => {
+  const layoutErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') layoutErrors.push(message.text());
+  });
+  await page.goto('/#/word');
+  await expect(page.locator('.page-title')).toContainText('Word');
+  await page
+    .locator('.word-merge-page > input[type=file]')
+    .setInputFiles([fixture('bindery-word-test.docx'), fixture('bindery-word-test-2.docx')]);
+  await expect(page.locator('.word-group')).toHaveCount(2, { timeout: 120_000 });
+  await expect(page.locator('.word-group .word-page')).toHaveCount(4, { timeout: 60_000 });
+
+  await page.locator('.word-group .word-page').first().click();
+  await expect(page.locator('.preview-shell')).toBeVisible();
+  await expect(page.getByText('Page 1 of 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Close preview' }).click();
+
+  await page.getByRole('button', { name: 'Merge', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Ready.' })).toBeVisible({ timeout: 180_000 });
+  await expect(page.locator('.stats .stat').first()).toContainText('4');
+  await expect(page.locator('.word-result-preview')).toBeVisible();
+
+  await page.locator('.word-result-preview').click();
+  await expect(page.getByText('Page 1 of 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByText('Page 3 of 4')).toBeVisible();
+  await page.getByRole('button', { name: 'Close preview' }).click();
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('dialog[open]').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.docx$/);
+  const bytes = await fs.readFile((await download.path())!);
+  const zip = await JSZip.loadAsync(bytes);
+  const documentXml = await zip.file('word/document.xml')!.async('string');
+  const stylesXml = await zip.file('word/styles.xml')!.async('string');
+  const relsXml = await zip.file('word/_rels/document.xml.rels')!.async('string');
+  const contentTypesXml = await zip.file('[Content_Types].xml')!.async('string');
+  const media = Object.keys(zip.files).filter(
+    (name) => name.startsWith('word/media/') && !zip.files[name].dir
+  );
+
+  expect(documentXml).toContain('Bindery Word Test');
+  expect(documentXml).toContain('Second Word Test');
+  expect(documentXml.indexOf('Bindery Word Test')).toBeLessThan(documentXml.indexOf('Second Word Test'));
+  expect(documentXml).toContain('w:type w:val="nextPage"');
+  expect(documentXml.match(/<w:sectPr/g)).toHaveLength(2);
+  expect(documentXml).toContain('W2_Heading1');
+  expect(stylesXml).toContain('W2_Heading1');
+  expect(stylesXml).toContain('7A4E00');
+  expect(media).toHaveLength(2);
+  expect(relsXml).toContain('media/image1.png');
+  expect(relsXml).toContain('media/image1_w2.png');
+  expect(contentTypesXml).toContain('/word/media/image1_w2.png');
+  expect(layoutErrors.filter((text) => text.includes('high-fidelity Word layout failed'))).toHaveLength(0);
 });

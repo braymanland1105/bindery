@@ -4,6 +4,7 @@ import Shell from './Shell';
 import HomePage from '../features/home/HomePage';
 
 const MergePage = lazy(() => import('../features/merge/MergePage'));
+const WordPage = lazy(() => import('../features/word/WordMergePage'));
 const OptimizePage = lazy(() => import('../features/optimize/OptimizePage'));
 const ImposePage = lazy(() => import('../features/impose/ImposePage'));
 
@@ -30,6 +31,7 @@ export default function App() {
       <Route element={<Shell />}>
         <Route index element={<HomePage />} />
         <Route path="merge" element={<Suspense fallback={<PageFallback />}><MergePage /></Suspense>} />
+        <Route path="word" element={<Suspense fallback={<PageFallback />}><WordPage /></Suspense>} />
         <Route path="optimize" element={<Suspense fallback={<PageFallback />}><OptimizePage /></Suspense>} />
         <Route path="cut-stack" element={<Suspense fallback={<PageFallback />}><ImposePage /></Suspense>} />
         <Route path="*" element={<Navigate to="/" replace />} />

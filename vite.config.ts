@@ -24,7 +24,7 @@ export default defineConfig({
       manifest: {
         name: 'Bindery',
         short_name: 'Bindery',
-        description: 'Merge, optimize, OCR, and cut-stack PDF documents entirely on your device.',
+        description: 'Merge PDFs and Word documents, optimize, OCR, and cut-stack entirely on your device.',
         theme_color: '#4c46b8',
         background_color: '#fbf8ff',
         display: 'standalone',
