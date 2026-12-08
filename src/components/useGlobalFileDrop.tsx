@@ -32,12 +32,17 @@ export function useGlobalFileDrop(options: {
       depth.current = Math.max(0, depth.current - 1);
       if (depth.current === 0) setDragging(false);
     };
-    const onDrop = (event: DragEvent) => {
-      if (!hasPayload(event)) return;
-      event.preventDefault();
+    const reset = () => {
       depth.current = 0;
       setDragging(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      reset();
+      if (!hasPayload(event)) return;
+      event.preventDefault();
       if (isBlocked()) return;
+      const target = event.target instanceof Element ? event.target.closest('.dropzone') : null;
+      if (target) return;
       const files = Array.from(event.dataTransfer?.files || []).filter((file) => file && file.name);
       if (files.length) onFilesRef.current(files);
     };
@@ -45,11 +50,13 @@ export function useGlobalFileDrop(options: {
     window.addEventListener('dragover', onOver, true);
     window.addEventListener('dragleave', onLeave, true);
     window.addEventListener('drop', onDrop, true);
+    window.addEventListener('dragend', reset, true);
     return () => {
       window.removeEventListener('dragenter', onEnter, true);
       window.removeEventListener('dragover', onOver, true);
       window.removeEventListener('dragleave', onLeave, true);
       window.removeEventListener('drop', onDrop, true);
+      window.removeEventListener('dragend', reset, true);
     };
   }, []);
 

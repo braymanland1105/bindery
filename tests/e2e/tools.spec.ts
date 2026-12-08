@@ -211,6 +211,81 @@ test('password-protected PDFs prompt in place and produce an unlocked result', a
 });
 
 
+test('dropping a PDF clears the global drop overlay', async ({ page }) => {
+  const pdf = await fs.readFile(fixture('simple-text.pdf'));
+  await page.goto('/#/merge');
+  await expect(page.locator('.merge-empty')).toBeVisible();
+  await page.evaluate(
+    (data) => {
+      const binary = atob(data);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], 'simple-text.pdf', { type: 'application/pdf' }));
+      (window as unknown as { __bindDrop?: DataTransfer }).__bindDrop = transfer;
+      document.querySelector('.dropzone')?.dispatchEvent(
+        new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+    },
+    pdf.toString('base64')
+  );
+  await expect(page.locator('.file-drop-overlay')).toBeVisible();
+  await page.evaluate(() => {
+    const transfer = (window as unknown as { __bindDrop?: DataTransfer }).__bindDrop;
+    const zone = document.querySelector('.dropzone');
+    if (!transfer || !zone) return;
+    zone.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(page.locator('.file-drop-overlay')).toBeHidden();
+  await expect(page.locator('.merge-dock')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('8 pages', { exact: true }).first()).toBeVisible();
+});
+
+test('dropping Word files clears the global drop overlay', async ({ page }) => {
+  const [first, second] = await Promise.all([
+    fs.readFile(fixture('bindery-word-test.docx')),
+    fs.readFile(fixture('bindery-word-test-2.docx'))
+  ]);
+  await page.goto('/#/word');
+  await expect(page.locator('.word-empty')).toBeVisible();
+
+  await page.evaluate(
+    (docs) => {
+      const transfer = new DataTransfer();
+      for (const doc of docs) {
+        const binary = atob(doc.data);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        transfer.items.add(
+          new File([bytes], doc.name, {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          })
+        );
+      }
+      (window as unknown as { __bindDrop?: DataTransfer }).__bindDrop = transfer;
+      document.querySelector('.dropzone')?.dispatchEvent(
+        new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: transfer })
+      );
+    },
+    [
+      { name: 'bindery-word-test.docx', data: first.toString('base64') },
+      { name: 'bindery-word-test-2.docx', data: second.toString('base64') }
+    ]
+  );
+
+  await expect(page.locator('.file-drop-overlay')).toBeVisible();
+  await page.evaluate(() => {
+    const transfer = (window as unknown as { __bindDrop?: DataTransfer }).__bindDrop;
+    const zone = document.querySelector('.dropzone');
+    if (!transfer || !zone) return;
+    zone.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  await expect(page.locator('.file-drop-overlay')).toBeHidden();
+  await expect(page.locator('.word-group')).toHaveCount(2, { timeout: 120_000 });
+});
+
 test('word merges DOCX files in order with page previews', async ({ page }) => {
   const layoutErrors: string[] = [];
   page.on('console', (message) => {

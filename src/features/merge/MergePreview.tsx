@@ -65,7 +65,8 @@ export function MergePreview({
       setLoading(false);
       return;
     }
-    renderPdfPage(source.pdfjsDoc, page.srcIndex, page.rotation, 1400 * ZOOM[zoom], { maxScale: 4 })
+    const renderWidth = Math.min(2600, zoom === 0 ? 2000 : 1800 * ZOOM[zoom]);
+    renderPdfPage(source.pdfjsDoc, page.srcIndex, page.rotation, renderWidth, { maxScale: 6 })
       .then((rendered) => {
         if (token !== tokenRef.current) return;
         canvas.width = rendered.canvas.width;

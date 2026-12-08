@@ -292,6 +292,10 @@ export default function WordMergePage() {
   useEffect(() => {
     const hasFilePayload = (event: DragEvent) =>
       !!event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files');
+    const resetOverlay = () => {
+      draggingDepth.current = 0;
+      setDraggingFiles(false);
+    };
     const onEnter = (event: DragEvent) => {
       if (!hasFilePayload(event) || document.querySelector('dialog[open]') || importing || merging) return;
       event.preventDefault();
@@ -309,23 +313,26 @@ export default function WordMergePage() {
       if (draggingDepth.current === 0) setDraggingFiles(false);
     };
     const onDrop = (event: DragEvent) => {
+      resetOverlay();
       if (!hasFilePayload(event)) return;
       event.preventDefault();
-      draggingDepth.current = 0;
-      setDraggingFiles(false);
       if (document.querySelector('dialog[open]') || importing || merging) return;
+      const target = event.target instanceof Element ? event.target.closest('.dropzone') : null;
+      if (target) return;
       const files = Array.from(event.dataTransfer?.files || []).filter((file) => file && file.name);
       if (files.length) addFilesRef.current(files);
     };
-    window.addEventListener('dragenter', onEnter);
-    window.addEventListener('dragover', onOver);
-    window.addEventListener('dragleave', onLeave);
-    window.addEventListener('drop', onDrop);
+    window.addEventListener('dragenter', onEnter, true);
+    window.addEventListener('dragover', onOver, true);
+    window.addEventListener('dragleave', onLeave, true);
+    window.addEventListener('drop', onDrop, true);
+    window.addEventListener('dragend', resetOverlay, true);
     return () => {
-      window.removeEventListener('dragenter', onEnter);
-      window.removeEventListener('dragover', onOver);
-      window.removeEventListener('dragleave', onLeave);
-      window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragenter', onEnter, true);
+      window.removeEventListener('dragover', onOver, true);
+      window.removeEventListener('dragleave', onLeave, true);
+      window.removeEventListener('drop', onDrop, true);
+      window.removeEventListener('dragend', resetOverlay, true);
     };
   }, [importing, merging]);
 
