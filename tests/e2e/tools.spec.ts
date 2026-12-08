@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import JSZip from 'jszip';
 
 const fixture = (name: string) => path.resolve('tmp', name);
@@ -137,6 +137,40 @@ test('cut and stack demo auto-builds front and back sheets', async ({ page }) =>
   const text = await extractText(bytes);
   expect(text).toContain('DEMO PAGE 1');
   expect(text).toContain('DEMO PAGE 5');
+});
+
+test('cut and stack normalizes rotated source pages before duplex', async ({ page }) => {
+  const source = await PDFDocument.create();
+  const font = await source.embedFont(StandardFonts.Helvetica);
+  for (let index = 1; index <= 8; index += 1) {
+    const sourcePage = source.addPage([595, 842]);
+    const rotated = index === 4 || index === 8;
+    if (rotated) sourcePage.setRotation(degrees(180));
+    sourcePage.drawText(`ROTATED PAGE ${index}`, {
+      x: rotated ? 500 : 60,
+      y: rotated ? 800 : 760,
+      size: 34,
+      font,
+      color: rgb(0.2, 0.2, 0.6),
+      rotate: rotated ? degrees(180) : undefined
+    });
+  }
+
+  await page.goto('/#/cut-stack');
+  await page.locator('.impose-page > input[type=file]').setInputFiles({
+    name: 'rotated-pages.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(await source.save())
+  });
+  await expect(page.locator('.impose-sheet-card')).toHaveCount(2, { timeout: 60_000 });
+  const downloadButton = page.getByRole('button', { name: /Download/ });
+  await expect(downloadButton).toBeEnabled({ timeout: 60_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await downloadButton.click();
+  const download = await downloadPromise;
+  const text = await extractText(new Uint8Array(await fs.readFile((await download.path())!)));
+  expect(text).not.toContain('ROTATED PAGE 4');
+  expect(text).not.toContain('ROTATED PAGE 8');
 });
 
 test('Word documents become paginated, selectable PDFs', async ({ page }) => {

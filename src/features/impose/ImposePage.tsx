@@ -565,6 +565,7 @@ export default function ImposePage() {
                 onChange={(value) => setFlip(value)}
                 options={[{ value: 'long', label: 'Long-edge' }, { value: 'short', label: 'Short-edge' }]}
               />
+              <p className="impose-help">Match your printer's duplex edge.</p>
               <div className="impose-switches">
                 <SwitchRow
                   id="impose-guides"
@@ -599,7 +600,15 @@ export default function ImposePage() {
                 </p>
               </div>
               <div className="impose-preview-actions">
-                <button className="btn btn--outlined" type="button" onClick={print} disabled={!output || building}><Icon name="print" />Print</button>
+                <button
+                  className="btn btn--outlined"
+                  type="button"
+                  onClick={print}
+                  disabled={!output || building}
+                  title="Print landscape, duplex, 100% scale"
+                >
+                  <Icon name="print" />Print
+                </button>
                 <button className="btn btn--impose" type="button" onClick={download} disabled={!output || building}><Icon name="download" />Download</button>
               </div>
             </div>

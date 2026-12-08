@@ -76,6 +76,7 @@ type LogicalPage = {
   srcIndex: number;
   width: number;
   height: number;
+  rotation: number;
   embedded?: Awaited<ReturnType<PDFDocument['embedPage']>>;
 };
 
@@ -145,6 +146,7 @@ export async function buildImposedPdf(options: {
         srcIndex,
         width: meta.width,
         height: meta.height,
+        rotation: ((meta.intrinsicRotation % 360) + 360) % 360,
         embedded
       });
     }
@@ -159,7 +161,7 @@ export async function buildImposedPdf(options: {
       item.source.pdfjsDoc,
       item.srcIndex,
       0,
-      Math.min(2600, Math.max(1200, item.width * 2))
+      Math.min(2600, Math.max(1600, item.width * 4))
     );
     const data = rendered.canvas.toDataURL('image/jpeg', 0.9);
     rendered.canvas.width = 0;
@@ -178,8 +180,12 @@ export async function buildImposedPdf(options: {
   ) => {
     if (!item) return;
     const fit = fitRect(dims.height, cellX, dims.width / 2, item.width, item.height);
-    if (item.embedded) {
-      page.drawPage(item.embedded, {
+    // pdf-lib embeds the raw page content and ignores the source page's /Rotate
+    // flag. Rasterizing rotated source pages keeps mixed-orientation scans
+    // upright and prevents some duplex backs from printing upside down.
+    const useRaster = !item.embedded || item.rotation !== 0;
+    if (!useRaster) {
+      page.drawPage(item.embedded!, {
         x: rotateBack ? fit.x + fit.width : fit.x,
         y: rotateBack ? fit.y + fit.height : fit.y,
         width: fit.width,
