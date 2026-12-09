@@ -229,7 +229,7 @@ test('Word documents become paginated, selectable PDFs', async ({ page }) => {
   await page.goto('/#/merge');
   await page.locator('.merge-page > input[type=file]').setInputFiles(fixture('bindery-word-test.docx'));
   await expect(page.locator('.merge-dock')).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText('2 pages · 5.6 KB').first()).toBeVisible();
+  await expect(page.getByText(/2 pages · [\d.]+ KB/).first()).toBeVisible();
   await page.locator('.merge-dock button.btn--merge').click();
   await expect(page.getByRole('heading', { name: 'Ready.' })).toBeVisible({ timeout: 30_000 });
   const downloadPromise = page.waitForEvent('download');
@@ -415,10 +415,24 @@ test('word merges DOCX files in order with page previews', async ({ page }) => {
   const stylesXml = await zip.file('word/styles.xml')!.async('string');
   const relsXml = await zip.file('word/_rels/document.xml.rels')!.async('string');
   const contentTypesXml = await zip.file('[Content_Types].xml')!.async('string');
+  const firstHeader = await zip.file('word/header1.xml')!.async('string');
+  const secondHeader = await zip.file('word/header2.xml')!.async('string');
+  const firstFooter = await zip.file('word/footer1.xml')!.async('string');
+  const secondFooter = await zip.file('word/footer2.xml')!.async('string');
   const media = Object.keys(zip.files).filter(
     (name) => name.startsWith('word/media/') && !zip.files[name].dir
   );
 
+  expect(documentXml).toContain('headerReference');
+  expect(documentXml).toContain('footerReference');
+  expect(firstHeader).toContain('Bindery Word Header');
+  expect(secondHeader).toContain('Second Word Header');
+  expect(firstFooter).toContain('Bindery Word Footer');
+  expect(secondFooter).toContain('Second Word Footer');
+  expect(relsXml).toContain('header2.xml');
+  expect(relsXml).toContain('footer2.xml');
+  expect(contentTypesXml).toContain('/word/header2.xml');
+  expect(contentTypesXml).toContain('/word/footer2.xml');
   expect(documentXml).toContain('Bindery Word Test');
   expect(documentXml).toContain('Second Word Test');
   expect(documentXml.indexOf('Bindery Word Test')).toBeLessThan(documentXml.indexOf('Second Word Test'));

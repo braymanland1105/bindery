@@ -7,10 +7,14 @@ const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 
 const STYLES_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
 const NUMBERING_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
+const HEADER_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header';
+const FOOTER_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer';
 const OFFICE_DOCUMENT_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
 
 const STYLES_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml';
 const NUMBERING_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml';
+const HEADER_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
+const FOOTER_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
 const RELS_CONTENT_TYPE = 'application/vnd.openxmlformats-package.relationships+xml';
 
 const STYLE_REFERENCE_TAGS = new Set(['pStyle', 'rStyle', 'tblStyle']);
@@ -24,8 +28,6 @@ const REMOVED_REFERENCE_TAGS = new Set([
   'annotationRef'
 ]);
 const STRIPPED_RELATIONSHIPS = [
-  '/header',
-  '/footer',
   '/footnotes',
   '/endnotes',
   '/comments',
@@ -95,6 +97,8 @@ type OutputContext = {
   nextAbstractId: number;
   nextNumId: number;
   relCounter: number;
+  blankHeaderRelId: string | null;
+  blankFooterRelId: string | null;
   changedStyles: boolean;
   changedNumbering: boolean;
   changedDocument: boolean;
@@ -106,6 +110,8 @@ type CopyContext = {
   output: OutputContext;
   tag: string;
   copied: Map<string, string>;
+  styleMap: Map<string, string>;
+  numberMap: Map<string, string>;
 };
 
 function abortIfNeeded(options: DocxMergeOptions) {
@@ -196,6 +202,17 @@ function extname(path: string): string {
   return index > 0 ? file.slice(index) : '';
 }
 
+function isHeaderFooterPart(path: string): boolean {
+  return /^(header|footer)[^/]*\.xml$/i.test(basename(path));
+}
+
+function contentFallbackForPart(path: string): string | undefined {
+  const file = basename(path).toLowerCase();
+  if (/^header[^/]*\.xml$/.test(file)) return HEADER_CONTENT_TYPE;
+  if (/^footer[^/]*\.xml$/.test(file)) return FOOTER_CONTENT_TYPE;
+  return undefined;
+}
+
 function decodeTarget(target: string): string {
   try {
     return decodeURIComponent(target);
@@ -238,6 +255,13 @@ function uniquePartPath(zip: JSZip, sourcePath: string, tag: string): string {
     counter += 1;
   }
   return candidate;
+}
+
+/** Keep copied headers/footers as header2.xml, footer3.xml, … so Word and the preview engine both find them. */
+function nextNumberedPartPath(zip: JSZip, dir: string, kind: 'header' | 'footer'): string {
+  let index = 1;
+  while (zip.file(`${dir ? `${dir}/` : ''}${kind}${index}.xml`)) index += 1;
+  return `${dir ? `${dir}/` : ''}${kind}${index}.xml`;
 }
 
 function readContentTypes(doc: Document): ContentTypes {
@@ -451,25 +475,6 @@ function stripUnsupportedReferences(nodes: Element[]) {
   }
 }
 
-function stripSectionHeaders(section: Element | null) {
-  if (!section) return;
-  for (const element of childElements(section)) {
-    if (
-      element.localName === 'headerReference' ||
-      element.localName === 'footerReference' ||
-      element.localName === 'titlePg'
-    ) {
-      element.remove();
-    }
-  }
-}
-
-function stripNestedSectionHeaders(nodes: Element[]) {
-  for (const node of nodes) {
-    for (const section of hasLocalName(node, new Set(['sectPr']))) stripSectionHeaders(section);
-  }
-}
-
 function defaultSectPr(doc: Document): Element {
   const section = doc.createElementNS(W_NS, 'w:sectPr');
   const size = doc.createElementNS(W_NS, 'w:pgSz');
@@ -491,7 +496,14 @@ function setNextPage(section: Element) {
   const types = childElements(section, 'type');
   const type = types[0] ?? section.ownerDocument.createElementNS(W_NS, 'w:type');
   setWAttr(type, 'val', 'nextPage');
-  if (!types.length) section.insertBefore(type, section.firstElementChild);
+  if (!types.length) {
+    const before =
+      childElements(section).find(
+        (child) =>
+          !['headerReference', 'footerReference', 'footnotePr', 'endnotePr', 'type'].includes(child.localName)
+      ) ?? null;
+    section.insertBefore(type, before);
+  }
   for (const extra of types.slice(1)) extra.remove();
 }
 
@@ -759,6 +771,86 @@ function ensureDocumentRelationship(ctx: OutputContext, type: string, typeSuffix
   return addRelationship(ctx, type, target, false);
 }
 
+function ensureBlankHeader(ctx: OutputContext): string {
+  if (ctx.blankHeaderRelId) return ctx.blankHeaderRelId;
+  const path = nextNumberedPartPath(ctx.zip, ctx.master.dir, 'header');
+  ctx.zip.file(
+    path,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:hdr xmlns:w="${W_NS}"><w:p/></w:hdr>`
+  );
+  ensurePartContentType(ctx.contentTypes, path, HEADER_CONTENT_TYPE);
+  const target = encodeTarget(relativePath(ctx.master.dir, path));
+  ctx.blankHeaderRelId = addRelationship(ctx, HEADER_TYPE, target, false);
+  return ctx.blankHeaderRelId;
+}
+
+function ensureBlankFooter(ctx: OutputContext): string {
+  if (ctx.blankFooterRelId) return ctx.blankFooterRelId;
+  const path = nextNumberedPartPath(ctx.zip, ctx.master.dir, 'footer');
+  ctx.zip.file(
+    path,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:ftr xmlns:w="${W_NS}"><w:p/></w:ftr>`
+  );
+  ensurePartContentType(ctx.contentTypes, path, FOOTER_CONTENT_TYPE);
+  const target = encodeTarget(relativePath(ctx.master.dir, path));
+  ctx.blankFooterRelId = addRelationship(ctx, FOOTER_TYPE, target, false);
+  return ctx.blankFooterRelId;
+}
+
+function firstSectionOf(nodes: Element[], fallback: Element | null): Element | null {
+  for (const node of nodes) {
+    for (const element of allElements(node)) {
+      if (element.localName === 'sectPr') return element;
+    }
+  }
+  return fallback;
+}
+
+function removeBrokenHeaderFooterReferences(section: Element | null) {
+  if (!section) return;
+  for (const element of childElements(section)) {
+    if (element.localName !== 'headerReference' && element.localName !== 'footerReference') continue;
+    const id = element.getAttributeNS(R_NS, 'id') ?? element.getAttribute('r:id');
+    if (!id) element.remove();
+  }
+}
+
+function insertHeaderFooterReference(section: Element, localName: 'headerReference' | 'footerReference', type: string, id: string) {
+  const reference = section.ownerDocument.createElementNS(W_NS, `w:${localName}`);
+  setWAttr(reference, 'type', type);
+  reference.setAttributeNS(R_NS, 'r:id', id);
+  if (localName === 'headerReference') {
+    const before = childElements(section).find((child) => child.localName !== 'headerReference') ?? null;
+    section.insertBefore(reference, before);
+  } else {
+    const before =
+      childElements(section).find(
+        (child) => child.localName !== 'headerReference' && child.localName !== 'footerReference'
+      ) ?? null;
+    section.insertBefore(reference, before);
+  }
+}
+
+/**
+ * A section with no header/footer reference inherits the previous section's
+ * header or footer in Word. At a document boundary that would leak the
+ * previous document's branding, so fill every missing type with a blank part.
+ */
+function isolateFirstSectionHeaders(section: Element | null, ctx: OutputContext) {
+  if (!section) return;
+  removeBrokenHeaderFooterReferences(section);
+  const headerTypes = new Set(
+    childElements(section, 'headerReference').map((element) => wAttr(element, 'type') ?? 'default')
+  );
+  const footerTypes = new Set(
+    childElements(section, 'footerReference').map((element) => wAttr(element, 'type') ?? 'default')
+  );
+  for (const type of ['default', 'first', 'even']) {
+    if (!headerTypes.has(type)) insertHeaderFooterReference(section, 'headerReference', type, ensureBlankHeader(ctx));
+    if (!footerTypes.has(type)) insertHeaderFooterReference(section, 'footerReference', type, ensureBlankFooter(ctx));
+  }
+}
+
 function ensureStylesPart(ctx: OutputContext): XmlPart {
   if (ctx.styles) return ctx.styles;
   const path = `${ctx.master.dir}/styles.xml`;
@@ -785,12 +877,20 @@ function ensureNumberingPart(ctx: OutputContext): XmlPart {
   return part;
 }
 
-function copyContextFor(src: SourcePackage, ctx: OutputContext, index: number): CopyContext {
+function copyContextFor(
+  src: SourcePackage,
+  ctx: OutputContext,
+  index: number,
+  styleMap: Map<string, string>,
+  numberMap: Map<string, string>
+): CopyContext {
   return {
     source: src,
     output: ctx,
     tag: `w${index + 1}`,
-    copied: new Map()
+    copied: new Map(),
+    styleMap,
+    numberMap
   };
 }
 
@@ -800,10 +900,29 @@ async function copySourcePart(copy: CopyContext, sourcePath: string): Promise<st
   if (existing) return existing;
   const file = copy.source.zip.file(normalized);
   if (!file) return null;
-  const destination = uniquePartPath(copy.output.zip, normalized, copy.tag);
+  const kind = basename(normalized).toLowerCase().startsWith('header')
+    ? 'header'
+    : basename(normalized).toLowerCase().startsWith('footer')
+      ? 'footer'
+      : null;
+  const destination =
+    isHeaderFooterPart(normalized) && kind
+      ? nextNumberedPartPath(copy.output.zip, copy.output.master.dir, kind)
+      : uniquePartPath(copy.output.zip, normalized, copy.tag);
   copy.copied.set(normalized, destination);
-  copy.output.zip.file(destination, await file.async('uint8array'));
-  ensurePartContentType(copy.output.contentTypes, destination, contentTypeFor(copy.source.contentTypes, normalized));
+  const data = await file.async('uint8array');
+  if (isHeaderFooterPart(normalized) && (copy.styleMap.size || copy.numberMap.size)) {
+    const doc = parseXml(new TextDecoder().decode(data), 'header or footer');
+    rewriteStyleReferences(doc.documentElement, copy.styleMap, copy.numberMap);
+    copy.output.zip.file(destination, serializeXml(doc));
+  } else {
+    copy.output.zip.file(destination, data);
+  }
+  ensurePartContentType(
+    copy.output.contentTypes,
+    destination,
+    contentTypeFor(copy.source.contentTypes, normalized) ?? contentFallbackForPart(destination)
+  );
 
   const sourceRelsPath = relsPathFor(normalized);
   const sourceRelsText = await readPart(copy.source.zip, sourceRelsPath);
@@ -881,7 +1000,9 @@ async function remapRelationships(
   section: Element | null,
   src: SourcePackage,
   ctx: OutputContext,
-  index: number
+  index: number,
+  styleMap: Map<string, string>,
+  numberMap: Map<string, string>
 ) {
   const used = collectRelationshipIds(nodes, section);
   if (!used.size) return;
@@ -893,7 +1014,7 @@ async function remapRelationships(
     }
   }
   const map = new Map<string, string | null>();
-  const copy = copyContextFor(src, ctx, index);
+  const copy = copyContextFor(src, ctx, index, styleMap, numberMap);
   for (const id of used) {
     const rel = sourceRelationships.get(id);
     if (!rel) {
@@ -933,9 +1054,8 @@ async function prepareLaterSource(
   ctx: OutputContext,
   index: number
 ) {
+  const firstSection = firstSectionOf(nodes, section);
   stripUnsupportedReferences(nodes);
-  stripSectionHeaders(section);
-  stripNestedSectionHeaders(nodes);
   const styleResult = collectStyleMap(src, ctx, index);
   const numberMap = collectNumberingMap(src, ctx, index, styleResult.map);
   for (const clone of styleResult.clones) rewriteStyleReferences(clone, styleResult.map, numberMap);
@@ -943,7 +1063,8 @@ async function prepareLaterSource(
   if (section) rewriteStyleReferences(section, styleResult.map, numberMap);
   remapBookmarks(nodes, ctx);
   remapDrawingIds(nodes, ctx);
-  await remapRelationships(nodes, section, src, ctx, index);
+  await remapRelationships(nodes, section, src, ctx, index, styleResult.map, numberMap);
+  isolateFirstSectionHeaders(firstSection, ctx);
 }
 
 function ensureOutputRelationships(ctx: OutputContext) {
@@ -992,6 +1113,8 @@ export async function mergeDocxFiles(
     nextAbstractId: 1,
     nextNumId: 1,
     relCounter: nextRelCounter(master.rels),
+    blankHeaderRelId: null,
+    blankFooterRelId: null,
     changedStyles: false,
     changedNumbering: false,
     changedDocument: false,
@@ -1001,8 +1124,6 @@ export async function mergeDocxFiles(
   const masterSectPr = master.sectPr;
   const masterContent = childElements(master.body).filter((element) => element.localName !== 'sectPr');
   stripUnsupportedReferences(masterContent);
-  stripSectionHeaders(masterSectPr);
-  stripNestedSectionHeaders(masterContent);
   registerMasterBookmarks(masterContent, ctx);
   registerMasterDrawingIds(masterContent, ctx);
   for (const style of master.styles ? childElements(master.styles.root, 'style') : []) {
@@ -1041,7 +1162,6 @@ export async function mergeDocxFiles(
       master.body.appendChild(makeSectionBreak(ctx, sourceSection));
     } else {
       finalSection = cloneSection(ctx, sourceSection);
-      stripSectionHeaders(finalSection);
       for (const type of childElements(finalSection, 'type')) type.remove();
     }
     onProgress(

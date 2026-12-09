@@ -63,6 +63,8 @@ zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone
   <Default Extension="png" ContentType="image/png"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
   <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
   <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
 </Types>`);
@@ -78,6 +80,8 @@ zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" s
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
   <Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
+  <Relationship Id="rId12" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+  <Relationship Id="rId13" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
 </Relationships>`);
 
 zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -109,10 +113,12 @@ zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="
     <w:p><w:r><w:br w:type="page"/></w:r></w:p>
     <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Second page</w:t></w:r></w:p>
     <w:p><w:r><w:t>Page break support, fonts, spacing, and selectable text should all survive.</w:t></w:r></w:p>
-    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>
+    <w:sectPr><w:headerReference w:type="default" r:id="rId12"/><w:footerReference w:type="default" r:id="rId13"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>
   </w:body>
 </w:document>`);
 
+zip.file('word/header1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Bindery Word Header</w:t></w:r></w:p></w:hdr>`);
+zip.file('word/footer1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Bindery Word Footer</w:t></w:r></w:p></w:ftr>`);
 zip.file('word/media/image1.png', png);
 zip.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Word Source Title</dc:title><dc:creator>Word Source Author</dc:creator></cp:coreProperties>`);
 zip.file('docProps/app.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Office Word</Application></Properties>`);
@@ -139,6 +145,16 @@ const secondStyles = (await secondZip.file('word/styles.xml').async('string'))
   .replace('3A32A6', '7A4E00')
   .replace('006A67', '6B2C5E');
 secondZip.file('word/styles.xml', secondStyles);
+const secondHeader = (await secondZip.file('word/header1.xml').async('string')).replace(
+  'Bindery Word Header',
+  'Second Word Header'
+);
+const secondFooter = (await secondZip.file('word/footer1.xml').async('string')).replace(
+  'Bindery Word Footer',
+  'Second Word Footer'
+);
+secondZip.file('word/header1.xml', secondHeader);
+secondZip.file('word/footer1.xml', secondFooter);
 secondZip.file(
   'docProps/core.xml',
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Second Word Title</dc:title><dc:creator>Second Word Author</dc:creator></cp:coreProperties>'

@@ -3,7 +3,7 @@
 A single, local-first web app that combines five document tools:
 
 - **Merge** — combine PDFs, Word documents, and images; reorder documents or individual pages; rotate, duplicate, insert blanks, export selected pages, and add page numbers/bookmarks.
-- **Word** — append DOCX files into one real Word document, preserving styles, numbering, images, hyperlinks, bookmarks, and section page sizes. Every source and the merged result preview through the Word-to-PDF engine.
+- **Word** — append DOCX files into one real Word document, preserving styles, numbering, images, hyperlinks, bookmarks, headers, footers, and section page sizes. Every source and the merged result preview through the Word-to-PDF engine.
 - **Optimize & OCR** — preserve text and vectors in Smart mode, recompress oversized images, deduplicate repeated images, strip metadata, or rebuild pages in Raster mode. Add an invisible, searchable English OCR layer to scans.
 - **Booklet** — saddle-stitch imposition with automatic padding to a multiple of four, landscape duplex sheets, fold lines, page labels, long-edge compensation, automatic previews, drag reordering, and cancellation.
 - **Poster** — tile a PDF page or image across true-scale sheets with overlap, cut marks, alignment guides, a scale ruler, automatic or forced portrait/landscape pages, blank-page skipping, optional halftone effects, and vector PDF output.
