@@ -1,11 +1,19 @@
-import { PDFDocument, degrees, rgb, StandardFonts } from 'pdf-lib';
+import {
+  PDFDocument,
+  StandardFonts,
+  degrees,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  rotateRadians,
+  translate
+} from 'pdf-lib';
 import { openPdfWithPassword, readPageMeta, renderPdfPage, type PDFDocumentProxy, type PageMeta } from '../../lib/pdfjs';
-import { savePdfWithoutMetadata } from '../../lib/pdfOptimize';
-import { compressPdfImages } from '../../lib/pdfOptimize';
+import { compressPdfImages, savePdfWithoutMetadata } from '../../lib/pdfOptimize';
 import { makeId, nextFrame } from '../../lib/format';
 import { computeMapping, paperDims, type ImposeSettings, type SheetMapping } from './mapping';
 
-export { computeMapping, paperDims, savedPercent } from './mapping';
+export { buildBookletOrder, computeMapping, paperDims, savedPercent } from './mapping';
 export type { Flip, ImposeSettings, Paper, SheetMapping } from './mapping';
 
 export type ImposeSource = {
@@ -23,7 +31,9 @@ export type ImposeSource = {
 export type ImposeOutput = {
   bytes: Uint8Array;
   sheetCount: number;
+  sides: number;
   pageCount: number;
+  paddedPageCount: number;
   mapping: SheetMapping[];
   elapsed: number;
 };
@@ -31,7 +41,7 @@ export type ImposeOutput = {
 export class ImposeAbortedError extends Error {
   code = 'aborted';
   constructor() {
-    super('Imposition cancelled.');
+    super('Booklet build cancelled.');
     this.name = 'ImposeAbortedError';
   }
 }
@@ -42,10 +52,10 @@ export async function prepareImposeFile(
   onProgress: (fraction: number, detail: string) => void
 ): Promise<ImposeSource> {
   if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
-    throw new Error('Cut & Stack accepts PDF files.');
+    throw new Error('Booklet accepts PDF files.');
   }
   if (!file.size) throw new Error('This file is empty.');
-  if (file.size > 200 * 1024 * 1024) throw new Error('This PDF is larger than 200 MB.');
+  if (file.size > 250 * 1024 * 1024) throw new Error('This PDF is larger than 250 MB.');
   onProgress(0.05, 'Reading the PDF…');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const pdfjsDoc = await openPdfWithPassword(bytes, file.name);
@@ -59,7 +69,7 @@ export async function prepareImposeFile(
   }
   onProgress(1, 'PDF ready');
   return {
-    id: makeId('imp'),
+    id: makeId('bk'),
     name: file.name,
     size: file.size,
     bytes,
@@ -71,35 +81,72 @@ export async function prepareImposeFile(
   };
 }
 
+function normalizeRotation(angle: number): number {
+  const value = ((Number(angle) || 0) % 360 + 360) % 360;
+  return (Math.round(value / 90) * 90) % 360;
+}
+
+/**
+ * Work out where one source page should be drawn inside one half-sheet.
+ *
+ * pdf-lib's drawPage rotates around the drawing origin, and a source page's
+ * /Rotate entry is clockwise. This compensates for both so rotated pages keep
+ * their displayed orientation and stay centred.
+ */
+export function fitPage(
+  pageWidth: number,
+  pageHeight: number,
+  pageRotation: number,
+  boxWidth: number,
+  boxHeight: number
+): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  scale: number;
+} {
+  const sourceRotation = normalizeRotation(pageRotation);
+  const drawRotation = (360 - sourceRotation) % 360;
+  const quarterTurn = sourceRotation === 90 || sourceRotation === 270;
+
+  const visualWidth = quarterTurn ? pageHeight : pageWidth;
+  const visualHeight = quarterTurn ? pageWidth : pageHeight;
+  const scale = Math.min(boxWidth / Math.max(1, visualWidth), boxHeight / Math.max(1, visualHeight));
+
+  const width = pageWidth * scale;
+  const height = pageHeight * scale;
+  const drawnVisualWidth = drawRotation === 90 || drawRotation === 270 ? height : width;
+  const drawnVisualHeight = drawRotation === 90 || drawRotation === 270 ? width : height;
+  const left = (boxWidth - drawnVisualWidth) / 2;
+  const bottom = (boxHeight - drawnVisualHeight) / 2;
+
+  let x = left;
+  let y = bottom;
+
+  if (drawRotation === 90) {
+    x = left + height;
+    y = bottom;
+  } else if (drawRotation === 180) {
+    x = left + width;
+    y = bottom + height;
+  } else if (drawRotation === 270) {
+    x = left;
+    y = bottom + width;
+  }
+
+  return { x, y, width, height, rotation: drawRotation, scale };
+}
+
 type LogicalPage = {
   source: ImposeSource;
   srcIndex: number;
   width: number;
   height: number;
   rotation: number;
-  embedded?: Awaited<ReturnType<PDFDocument['embedPage']>>;
+  embedded: Awaited<ReturnType<PDFDocument['embedPage']>> | null;
 };
-
-function fitRect(
-  pageHeight: number,
-  cellX: number,
-  cellW: number,
-  srcWidth: number,
-  srcHeight: number
-): { x: number; y: number; width: number; height: number } {
-  const margin = 18;
-  const availableWidth = cellW - margin * 2;
-  const availableHeight = pageHeight - margin * 2;
-  const scale = Math.min(availableWidth / Math.max(1, srcWidth), availableHeight / Math.max(1, srcHeight));
-  const width = srcWidth * scale;
-  const height = srcHeight * scale;
-  return {
-    x: cellX + (cellW - width) / 2,
-    y: (pageHeight - height) / 2,
-    width,
-    height
-  };
-}
 
 export async function buildImposedPdf(options: {
   sources: ImposeSource[];
@@ -111,8 +158,13 @@ export async function buildImposedPdf(options: {
   const progress = options.onProgress ?? (() => undefined);
   const total = options.sources.reduce((sum, source) => sum + source.meta.length, 0);
   if (!total) throw new Error('Add at least one PDF first.');
-  const { sheets: sheetCount, mapping } = computeMapping(total, options.settings.flip);
+
+  const plan = computeMapping(total, options.settings.flip);
   const dims = paperDims(options.settings.paper);
+  const sheetWidth = dims.width;
+  const sheetHeight = dims.height;
+  const halfWidth = sheetWidth / 2;
+
   const output = await PDFDocument.create();
   const font = await output.embedFont(StandardFonts.Helvetica);
   const logical: LogicalPage[] = [];
@@ -122,17 +174,16 @@ export async function buildImposedPdf(options: {
   for (let sourceIndex = 0; sourceIndex < options.sources.length; sourceIndex += 1) {
     if (options.shouldAbort?.()) throw new ImposeAbortedError();
     const source = options.sources[sourceIndex];
+    let pages: Array<Awaited<ReturnType<PDFDocument['embedPage']>> | null> = source.meta.map(() => null);
     if (!source.rasterOnly && source.pdfLibDoc) {
       try {
-        const pages = await output.embedPdf(source.pdfLibDoc, source.pdfLibDoc.getPageIndices());
-        embeddings.set(source.id, pages);
+        pages = await output.embedPdf(source.pdfLibDoc, source.pdfLibDoc.getPageIndices());
       } catch {
-        embeddings.set(source.id, source.meta.map(() => null));
+        pages = source.meta.map(() => null);
       }
-    } else {
-      embeddings.set(source.id, source.meta.map(() => null));
     }
-    progress(2 + (sourceIndex / options.sources.length) * 10, `Preparing ${source.name}…`);
+    embeddings.set(source.id, pages);
+    progress(2 + ((sourceIndex + 1) / options.sources.length) * 10, `Preparing ${source.name}…`);
     await nextFrame();
   }
 
@@ -140,15 +191,28 @@ export async function buildImposedPdf(options: {
     const sourceEmbeds = embeddings.get(source.id) ?? [];
     for (let srcIndex = 0; srcIndex < source.meta.length; srcIndex += 1) {
       const meta = source.meta[srcIndex];
-      const embedded = sourceEmbeds[srcIndex] ?? undefined;
-      logical.push({
-        source,
-        srcIndex,
-        width: meta.width,
-        height: meta.height,
-        rotation: ((meta.intrinsicRotation % 360) + 360) % 360,
-        embedded
-      });
+      const embedded = sourceEmbeds[srcIndex] ?? null;
+      if (embedded && source.pdfLibDoc) {
+        const sourcePage = source.pdfLibDoc.getPage(srcIndex);
+        const size = sourcePage.getSize();
+        logical.push({
+          source,
+          srcIndex,
+          width: size.width,
+          height: size.height,
+          rotation: sourcePage.getRotation().angle,
+          embedded
+        });
+      } else {
+        logical.push({
+          source,
+          srcIndex,
+          width: meta.width,
+          height: meta.height,
+          rotation: 0,
+          embedded: null
+        });
+      }
     }
   }
 
@@ -161,9 +225,10 @@ export async function buildImposedPdf(options: {
       item.source.pdfjsDoc,
       item.srcIndex,
       0,
-      Math.min(2600, Math.max(1600, item.width * 4))
+      Math.min(3000, Math.max(1800, item.width * 3.5)),
+      { maxScale: 4 }
     );
-    const data = rendered.canvas.toDataURL('image/jpeg', 0.9);
+    const data = rendered.canvas.toDataURL('image/jpeg', 0.92);
     rendered.canvas.width = 0;
     rendered.canvas.height = 0;
     const image = await output.embedJpg(data);
@@ -175,93 +240,105 @@ export async function buildImposedPdf(options: {
     page: Awaited<ReturnType<PDFDocument['addPage']>>,
     item: LogicalPage | null,
     cellX: number,
-    logicalIndex: number | null,
-    rotateBack: boolean
+    logicalIndex: number | null
   ) => {
-    if (!item) return;
-    const fit = fitRect(dims.height, cellX, dims.width / 2, item.width, item.height);
-    // pdf-lib embeds the raw page content and ignores the source page's /Rotate
-    // flag. Rasterizing rotated source pages keeps mixed-orientation scans
-    // upright and prevents some duplex backs from printing upside down.
-    const useRaster = !item.embedded || item.rotation !== 0;
-    if (!useRaster) {
-      page.drawPage(item.embedded!, {
-        x: rotateBack ? fit.x + fit.width : fit.x,
-        y: rotateBack ? fit.y + fit.height : fit.y,
-        width: fit.width,
-        height: fit.height,
-        rotate: rotateBack ? degrees(180) : undefined
-      });
-    } else {
-      const image = await getRaster(item);
-      page.drawImage(image, {
-        x: rotateBack ? fit.x + fit.width : fit.x,
-        y: rotateBack ? fit.y + fit.height : fit.y,
-        width: fit.width,
-        height: fit.height,
-        rotate: rotateBack ? degrees(180) : undefined
-      });
-    }
-    if (options.settings.numbers && logicalIndex != null) {
-      const text = `p.${logicalIndex + 1}`;
-      if (rotateBack) {
-        page.drawText(text, {
-          x: cellX + dims.width / 4 + 14,
-          y: dims.height - 14,
-          size: 9,
-          font,
-          color: rgb(0.3, 0.3, 0.35),
-          rotate: degrees(180)
+    if (item) {
+      const geometry = fitPage(item.width, item.height, item.rotation, halfWidth, sheetHeight);
+      if (item.embedded) {
+        page.drawPage(item.embedded, {
+          x: cellX + geometry.x,
+          y: geometry.y,
+          width: geometry.width,
+          height: geometry.height,
+          rotate: degrees(geometry.rotation)
         });
       } else {
-        page.drawText(text, {
-          x: cellX + dims.width / 4 - 7,
-          y: 14,
-          size: 9,
-          font,
-          color: rgb(0.3, 0.3, 0.35)
+        const image = await getRaster(item);
+        page.drawImage(image, {
+          x: cellX + geometry.x,
+          y: geometry.y,
+          width: geometry.width,
+          height: geometry.height
         });
       }
     }
+
+    if (options.settings.numbers && logicalIndex != null) {
+      const label = `p.${logicalIndex + 1}`;
+      const boxWidth = 22;
+      const boxHeight = 12;
+      const x = cellX + halfWidth / 2 - boxWidth / 2;
+      page.drawRectangle({
+        x,
+        y: 7,
+        width: boxWidth,
+        height: boxHeight,
+        color: rgb(1, 1, 1),
+        opacity: 0.78
+      });
+      page.drawText(label, {
+        x: x + 4.5,
+        y: 10.2,
+        size: 7.5,
+        font,
+        color: rgb(0.28, 0.28, 0.33)
+      });
+    }
   };
 
-  for (let sheetIndex = 0; sheetIndex < sheetCount; sheetIndex += 1) {
+  const sideSequence = plan.mapping.flatMap((sheet) => [
+    { pages: sheet.front, rotation: 0 },
+    { pages: sheet.back, rotation: sheet.backRotation }
+  ]);
+
+  for (let sideIndex = 0; sideIndex < sideSequence.length; sideIndex += 1) {
     if (options.shouldAbort?.()) throw new ImposeAbortedError();
-    const { front, back } = mapping[sheetIndex];
-    const rotateBack = options.settings.flip === 'long';
-    const frontPage = output.addPage([dims.width, dims.height]);
-    await drawHalf(frontPage, front[0] == null ? null : logical[front[0]], 0, front[0], false);
-    await drawHalf(frontPage, front[1] == null ? null : logical[front[1]], dims.width / 2, front[1], false);
-    if (options.settings.guides) {
-      frontPage.drawLine({
-        start: { x: dims.width / 2, y: 0 },
-        end: { x: dims.width / 2, y: dims.height },
-        thickness: 0.8,
-        color: rgb(0.29, 0.27, 1),
-        opacity: 0.55
+    const side = sideSequence[sideIndex];
+    const page = output.addPage([sheetWidth, sheetHeight]);
+
+    if (side.rotation === 180) {
+      page.pushOperators(
+        pushGraphicsState(),
+        translate(sheetWidth, sheetHeight),
+        rotateRadians(Math.PI)
+      );
+    }
+
+    await drawHalf(page, side.pages[0] == null ? null : logical[side.pages[0]], 0, side.pages[0]);
+    await drawHalf(
+      page,
+      side.pages[1] == null ? null : logical[side.pages[1]],
+      halfWidth,
+      side.pages[1]
+    );
+
+    // The fold line belongs on the outside of each physical sheet. It is the
+    // only marking most people need, so it is drawn lightly and dashed.
+    if (options.settings.guides && sideIndex % 2 === 0) {
+      page.drawLine({
+        start: { x: halfWidth, y: 8 },
+        end: { x: halfWidth, y: sheetHeight - 8 },
+        thickness: 0.7,
+        color: rgb(0.32, 0.3, 0.68),
+        opacity: 0.45,
+        dashArray: [4, 4]
       });
     }
-    const backPage = output.addPage([dims.width, dims.height]);
-    await drawHalf(backPage, back[0] == null ? null : logical[back[0]], 0, back[0], rotateBack);
-    await drawHalf(backPage, back[1] == null ? null : logical[back[1]], dims.width / 2, back[1], rotateBack);
-    if (options.settings.guides) {
-      backPage.drawLine({
-        start: { x: dims.width / 2, y: 0 },
-        end: { x: dims.width / 2, y: dims.height },
-        thickness: 0.8,
-        color: rgb(0, 0.4, 0.42),
-        opacity: 0.55
-      });
-    }
-    progress(12 + ((sheetIndex + 1) / sheetCount) * 76, `Laying out sheet ${sheetIndex + 1} of ${sheetCount}…`);
-    if (sheetIndex % 2 === 0) await nextFrame();
+
+    if (side.rotation === 180) page.pushOperators(popGraphicsState());
+
+    progress(
+      12 + ((sideIndex + 1) / sideSequence.length) * 76,
+      `Laying out side ${sideIndex + 1} of ${sideSequence.length}…`
+    );
+    if (sideIndex % 2 === 0) await nextFrame();
   }
 
   progress(92, 'Optimizing embedded images…');
   await compressPdfImages(output, {
-    maxDimension: 2400,
-    quality: 0.88,
-    minPixels: 180_000,
+    maxDimension: 2600,
+    quality: 0.9,
+    minPixels: 220_000,
     shouldAbort: options.shouldAbort,
     onProgress: (fraction) => progress(92 + fraction * 4, 'Optimizing embedded images…')
   });
@@ -270,11 +347,14 @@ export async function buildImposedPdf(options: {
   await nextFrame();
   const bytes = await savePdfWithoutMetadata(output);
   progress(100, 'Ready.');
+
   return {
     bytes,
-    sheetCount,
+    sheetCount: plan.sheets,
+    sides: plan.sides,
     pageCount: total,
-    mapping,
+    paddedPageCount: plan.padded,
+    mapping: plan.mapping,
     elapsed: (performance.now() - start) / 1000
   };
 }
@@ -282,19 +362,20 @@ export async function buildImposedPdf(options: {
 export async function makeDemoPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.HelveticaBold);
+  const body = await doc.embedFont(StandardFonts.Helvetica);
   for (let index = 1; index <= 8; index += 1) {
     const page = doc.addPage([595, 842]);
     page.drawRectangle({ x: 0, y: 0, width: 595, height: 842, color: rgb(0.96, 0.95, 1) });
     page.drawRectangle({ x: 24, y: 24, width: 547, height: 794, borderColor: rgb(0.29, 0.27, 1), borderWidth: 3 });
     page.drawText(`DEMO PAGE ${index}`, { x: 100, y: 460, size: 44, color: rgb(0.15, 0.15, 0.5), font });
-    page.drawText('After cut and stack, this should read 1 to 8 in order.', {
+    page.drawText('Print double-sided on the short edge, then fold. Pages should read 1 to 8.', {
       x: 56,
       y: 424,
       size: 11,
       color: rgb(0.3, 0.3, 0.35),
-      font
+      font: body
     });
-    page.drawText(`Page ${index} of 8`, { x: 250, y: 64, size: 13, color: rgb(0.3, 0.3, 0.35), font });
+    page.drawText(`Page ${index} of 8`, { x: 250, y: 64, size: 13, color: rgb(0.3, 0.3, 0.35), font: body });
   }
   return savePdfWithoutMetadata(doc);
 }

@@ -163,6 +163,20 @@ html[data-theme='dark'] .btn--optimize {
   --btn-fg: #4a2800;
 }
 
+.btn--poster {
+  --btn-bg: var(--tool-poster);
+  --btn-fg: #fff;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--tool-poster) 30%, transparent);
+}
+
+html[data-theme='dark'] .btn--poster {
+  --btn-fg: #3b0024;
+}
+
+.btn--poster:hover {
+  --btn-bg: color-mix(in srgb, var(--tool-poster) 88%, #000);
+}
+
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -295,6 +309,11 @@ html[data-theme='dark'] .btn--optimize {
 .icon-badge--impose {
   background: var(--tool-impose-container);
   color: var(--tool-impose-ink);
+}
+
+.icon-badge--poster {
+  background: var(--tool-poster-container);
+  color: var(--tool-poster-ink);
 }
 
 .icon-badge--success {
@@ -639,6 +658,11 @@ input[type='range'] {
   color: var(--tool-impose-ink);
 }
 
+.dropzone--poster .dropzone__icon {
+  background: var(--tool-poster-container);
+  color: var(--tool-poster-ink);
+}
+
 .progress {
   --progress: 0%;
   width: 100%;
@@ -667,6 +691,10 @@ input[type='range'] {
 
 .progress--impose .progress__bar {
   background: var(--tool-impose);
+}
+
+.progress--poster .progress__bar {
+  background: var(--tool-poster);
 }
 
 .progress-ring {

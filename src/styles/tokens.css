@@ -61,6 +61,10 @@
   --tool-impose: #006a67;
   --tool-impose-container: #9cf1ec;
   --tool-impose-ink: #00201f;
+  --tool-poster: #8d3b6b;
+  --tool-poster-container: #ffd8e9;
+  --tool-poster-ink: #3b0024;
+  --tool-poster-soft: #fff0f7;
 
   --radius-xs: 8px;
   --radius-sm: 12px;
@@ -145,4 +149,8 @@ html[data-theme='dark'] {
   --tool-impose: #80d5d0;
   --tool-impose-container: #00504e;
   --tool-impose-ink: #9cf1ec;
+  --tool-poster: #ffb0d2;
+  --tool-poster-container: #6d2950;
+  --tool-poster-ink: #ffd8e9;
+  --tool-poster-soft: #3c2333;
 }

@@ -33,7 +33,8 @@ test('home exposes every tool and the navigation rail', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Merge', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Word', exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Optimize', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Cut & Stack', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Booklet', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Poster', exact: true }).first()).toBeVisible();
   await expect(page.locator('.nav-rail')).toBeVisible();
 });
 
@@ -122,11 +123,11 @@ test('optimizer preserves vector text and drops metadata', async ({ page }) => {
   expect(infoKeys(doc)).toHaveLength(0);
 });
 
-test('cut and stack demo auto-builds front and back sheets', async ({ page }) => {
-  await page.goto('/#/cut-stack');
+test('booklet demo auto-builds saddle-stitch sheets', async ({ page }) => {
+  await page.goto('/#/booklet');
   await page.getByRole('button', { name: /Demo/ }).click();
   await expect(page.getByText(/2 sheets/)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Sheet 1', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Sheet 1 of 2/)).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: /Download/ }).click();
   const download = await downloadPromise;
@@ -134,12 +135,15 @@ test('cut and stack demo auto-builds front and back sheets', async ({ page }) =>
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   expect(doc.getPageCount()).toBe(4);
   expect(infoKeys(doc)).toHaveLength(0);
+  for (const outputPage of doc.getPages()) {
+    expect(outputPage.getWidth()).toBeGreaterThan(outputPage.getHeight());
+  }
   const text = await extractText(bytes);
   expect(text).toContain('DEMO PAGE 1');
-  expect(text).toContain('DEMO PAGE 5');
+  expect(text).toContain('DEMO PAGE 8');
 });
 
-test('cut and stack normalizes rotated source pages before duplex', async ({ page }) => {
+test('booklet keeps rotated source pages upright in the imposition', async ({ page }) => {
   const source = await PDFDocument.create();
   const font = await source.embedFont(StandardFonts.Helvetica);
   for (let index = 1; index <= 8; index += 1) {
@@ -156,7 +160,7 @@ test('cut and stack normalizes rotated source pages before duplex', async ({ pag
     });
   }
 
-  await page.goto('/#/cut-stack');
+  await page.goto('/#/booklet');
   await page.locator('.impose-page > input[type=file]').setInputFiles({
     name: 'rotated-pages.pdf',
     mimeType: 'application/pdf',
@@ -168,9 +172,36 @@ test('cut and stack normalizes rotated source pages before duplex', async ({ pag
   const downloadPromise = page.waitForEvent('download');
   await downloadButton.click();
   const download = await downloadPromise;
-  const text = await extractText(new Uint8Array(await fs.readFile((await download.path())!)));
-  expect(text).not.toContain('ROTATED PAGE 4');
-  expect(text).not.toContain('ROTATED PAGE 8');
+  const bytes = new Uint8Array(await fs.readFile((await download.path())!));
+  const text = await extractText(bytes);
+  expect(text).toContain('ROTATED PAGE 4');
+  expect(text).toContain('ROTATED PAGE 8');
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(4);
+});
+
+test('poster tiles a PDF into forced landscape pages', async ({ page }) => {
+  test.slow();
+  await page.goto('/#/poster');
+  await page.locator('.poster-page > input[type=file]').setInputFiles(fixture('simple-text.pdf'));
+  await expect(page.locator('.poster-source__copy strong')).toContainText('simple-text.pdf', { timeout: 30_000 });
+  await page.getByRole('button', { name: /^Landscape$/ }).click();
+  await expect(page.locator('.poster-preview-head')).toContainText('15 sheets', { timeout: 20_000 });
+  await page.getByRole('button', { name: /Generate poster PDF/ }).click();
+  await expect(page.locator('.poster-result')).toContainText('Poster ready', { timeout: 60_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('.poster-preview-actions').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const bytes = new Uint8Array(await fs.readFile((await download.path())!));
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(15);
+  expect(infoKeys(doc)).toHaveLength(0);
+  for (const outputPage of doc.getPages()) {
+    expect(outputPage.getWidth()).toBeGreaterThan(outputPage.getHeight());
+  }
+  const text = await extractText(bytes);
+  expect(text).toContain('The quick brown fox jumps over the lazy dog.');
+  expect(text).toContain('Row 1 of 5');
 });
 
 test('Word documents become paginated, selectable PDFs', async ({ page }) => {
@@ -227,9 +258,12 @@ test('mobile navigation reaches every tool', async ({ page }) => {
   await page.locator('.mobile-nav__item', { hasText: 'Optimize' }).click();
   await expect(page).toHaveURL(/#\/optimize/);
   await expect(page.locator('.page-title')).toContainText('Optimize');
-  await page.locator('.mobile-nav__item', { hasText: 'Cut & Stack' }).click();
-  await expect(page).toHaveURL(/#\/cut-stack/);
-  await expect(page.locator('.page-title')).toContainText('Cut & stack');
+  await page.locator('.mobile-nav__item', { hasText: 'Booklet' }).click();
+  await expect(page).toHaveURL(/#\/booklet/);
+  await expect(page.locator('.page-title')).toContainText('Booklet');
+  await page.locator('.mobile-nav__item', { hasText: 'Poster' }).click();
+  await expect(page).toHaveURL(/#\/poster/);
+  await expect(page.locator('.page-title')).toContainText('Poster');
 });
 
 test('password-protected PDFs prompt in place and produce an unlocked result', async ({ page }) => {

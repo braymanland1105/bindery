@@ -30,13 +30,22 @@ const tools = [
     art: 'optimize'
   },
   {
-    to: '/cut-stack',
+    to: '/booklet',
     tone: 'impose',
-    icon: 'content_cut',
-    title: 'Cut & stack',
-    copy: '2-up · duplex',
-    action: 'Cut & stack',
+    icon: 'menu_book',
+    title: 'Booklet',
+    copy: 'Saddle-stitch · fold',
+    action: 'Booklet',
     art: 'impose'
+  },
+  {
+    to: '/poster',
+    tone: 'poster',
+    icon: 'wallpaper',
+    title: 'Poster',
+    copy: 'Any size · true scale',
+    action: 'Poster',
+    art: 'poster'
   }
 ];
 
@@ -98,6 +107,19 @@ function ToolArt({ type }: { type: string }) {
       </div>
     );
   }
+  if (type === 'poster') {
+    return (
+      <div className="home-art home-art--poster" aria-hidden="true">
+        <div className="art-poster">
+          <div className="art-poster__tiles">
+            <i /><i /><i /><i /><i /><i />
+          </div>
+          <span className="art-poster__ruler" />
+        </div>
+        <span className="art-badge art-badge--poster"><Icon name="wallpaper" /></span>
+      </div>
+    );
+  }
   return (
     <div className="home-art home-art--impose" aria-hidden="true">
       <div className="art-sheet art-sheet--back">
@@ -109,7 +131,7 @@ function ToolArt({ type }: { type: string }) {
         <span className="art-cut" />
         <span className="art-half"><i /><i /><i /></span>
       </div>
-      <span className="art-scissors"><Icon name="content_cut" /></span>
+      <span className="art-scissors"><Icon name="menu_book" /></span>
     </div>
   );
 }

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Booklet file:// smoke test</title>
+  </head>
+  <body>
+    <pre id="result">pending</pre>
+    <script src="../vendor/pdf-lib.min.js"></script>
+    <script src="../js/booklet.js"></script>
+    <script>
+      (async function () {
+        var result = document.getElementById("result");
+        try {
+          var PDFDocument = window.PDFLib.PDFDocument;
+          var StandardFonts = window.PDFLib.StandardFonts;
+          var source = await PDFDocument.create();
+          var font = await source.embedFont(StandardFonts.HelveticaBold);
+
+          for (var i = 0; i < 8; i++) {
+            var page = source.addPage([595.28, 841.89]);
+            page.drawText("Page " + (i + 1), {
+              x: 60,
+              y: 740,
+              size: 40,
+              font: font,
+            });
+          }
+
+          var bytes = await source.save();
+          var booklet = await window.BookletKit.createBookletPdf({
+            data: bytes,
+            sheetSize: "A4",
+          });
+          var check = await PDFDocument.load(booklet);
+
+          result.textContent =
+            "SMOKE_OK pages=" +
+            check.getPageCount() +
+            " bytes=" +
+            booklet.length;
+        } catch (error) {
+          result.textContent =
+            "SMOKE_FAIL " + (error && error.message ? error.message : error);
+        }
+      })();
+    </script>
+  </body>
+</html>

@@ -8,26 +8,76 @@ export type ImposeSettings = {
   numbers: boolean;
 };
 
+export type BookletSide = [number | null, number | null];
+
 export type SheetMapping = {
-  front: Array<number | null>;
-  back: Array<number | null>;
+  front: BookletSide;
+  back: BookletSide;
+  /** Extra rotation applied to the back side so long-edge duplex prints upright. */
+  backRotation: 0 | 180;
 };
 
-export function paperDims(paper: Paper): { width: number; height: number } {
-  return paper === 'Letter' ? { width: 792, height: 612 } : { width: 842, height: 595 };
+/**
+ * Saddle-stitch imposition order, ported from the standalone booklet tool.
+ *
+ * For eight pages this returns [7, 0, 1, 6, 5, 2, 3, 4], which becomes:
+ *   side 1: page 8 | page 1
+ *   side 2: page 2 | page 7
+ *   side 3: page 6 | page 3
+ *   side 4: page 4 | page 5
+ *
+ * Indexes beyond the document are kept so the page count can be padded to a
+ * multiple of four; they render as blank halves.
+ */
+export function buildBookletOrder(pageCount: number): number[] {
+  if (!Number.isInteger(pageCount) || pageCount < 1) return [];
+  const order: number[] = [];
+  let low = 0;
+  let high = 4 * Math.ceil(pageCount / 4) - 1;
+  while (low < high) {
+    order.push(high, low, low + 1, high - 1);
+    low += 2;
+    high -= 2;
+  }
+  return order;
 }
 
-export function computeMapping(total: number, flip: Flip): { sheets: number; mapping: SheetMapping[] } {
-  const sheets = Math.ceil(total / 4);
+/** Landscape sheet dimensions in PDF points. */
+export function paperDims(paper: Paper): { width: number; height: number } {
+  return paper === 'Letter'
+    ? { width: 792, height: 612 }
+    : { width: 841.89, height: 595.28 };
+}
+
+export function computeMapping(
+  total: number,
+  flip: Flip = 'short'
+): {
+  sheets: number;
+  sides: number;
+  padded: number;
+  mapping: SheetMapping[];
+} {
+  const padded = total > 0 ? 4 * Math.ceil(total / 4) : 0;
+  const order = buildBookletOrder(total);
   const mapping: SheetMapping[] = [];
-  const g = (index: number) => (index < total ? index : null);
-  for (let index = 0; index < sheets; index += 1) {
-    const front: Array<number | null> = [g(index * 2), g(sheets * 2 + index * 2)];
-    let back: Array<number | null> = [g(index * 2 + 1), g(sheets * 2 + index * 2 + 1)];
-    if (flip === 'short') back = [back[1], back[0]];
-    mapping.push({ front, back });
+  const page = (index: number): number | null => (index < total ? index : null);
+  const backRotation: 0 | 180 = flip === 'long' ? 180 : 0;
+
+  for (let index = 0; index < order.length; index += 4) {
+    mapping.push({
+      front: [page(order[index]), page(order[index + 1])],
+      back: [page(order[index + 2]), page(order[index + 3])],
+      backRotation
+    });
   }
-  return { sheets, mapping };
+
+  return {
+    sheets: mapping.length,
+    sides: order.length / 2,
+    padded,
+    mapping
+  };
 }
 
 export function savedPercent(total: number): number {

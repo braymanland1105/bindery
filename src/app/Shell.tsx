@@ -9,7 +9,8 @@ const navItems = [
   { to: '/merge', label: 'Merge', icon: 'merge_type', className: 'nav-item--merge' },
   { to: '/word', label: 'Word', icon: 'description', className: 'nav-item--word' },
   { to: '/optimize', label: 'Optimize', icon: 'bolt', className: 'nav-item--optimize' },
-  { to: '/cut-stack', label: 'Cut & Stack', icon: 'content_cut', className: 'nav-item--impose' }
+  { to: '/booklet', label: 'Booklet', icon: 'menu_book', className: 'nav-item--impose' },
+  { to: '/poster', label: 'Poster', icon: 'wallpaper', className: 'nav-item--poster' }
 ];
 
 function BrandMark() {

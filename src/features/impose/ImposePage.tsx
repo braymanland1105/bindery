@@ -54,7 +54,8 @@ import {
   openBlob,
   plural,
   safeStorageGet,
-  safeStorageSet
+  safeStorageSet,
+  sanitizeBaseName
 } from '../../lib/format';
 
 const COLORS = ['#4c46b8', '#006a67', '#8a5100', '#53779f', '#7b7595', '#5e8b6a'];
@@ -182,7 +183,7 @@ function SheetSide({
         {error ? (
           <div className="impose-side__error"><Icon name="broken_image" /><span>Preview unavailable</span></div>
         ) : url ? (
-          <img src={url} alt={`${label} of imposed sheet`} loading="lazy" />
+          <img src={url} alt={`${label} side of the booklet sheet`} loading="lazy" />
         ) : (
           <div className="impose-side__skeleton skeleton" />
         )}
@@ -194,7 +195,7 @@ function SheetSide({
 export default function ImposePage() {
   const [sources, setSources] = useState<ImposeSource[]>(() => imposeDraft?.sources ?? []);
   const [paper, setPaper] = useState<Paper>(() => imposeDraft?.paper ?? (safeStorageGet('bindery.impose.paper') === 'Letter' ? 'Letter' : 'A4'));
-  const [flip, setFlip] = useState<Flip>(() => imposeDraft?.flip ?? (safeStorageGet('bindery.impose.flip') === 'short' ? 'short' : 'long'));
+  const [flip, setFlip] = useState<Flip>(() => imposeDraft?.flip ?? (safeStorageGet('bindery.impose.flip') === 'long' ? 'long' : 'short'));
   const [guides, setGuides] = useState(() => imposeDraft?.guides ?? safeStorageGet('bindery.impose.guides') !== '0');
   const [numbers, setNumbers] = useState(() => imposeDraft?.numbers ?? safeStorageGet('bindery.impose.numbers') !== '0');
   const [importing, setImporting] = useState(false);
@@ -218,6 +219,7 @@ export default function ImposePage() {
   const totalPages = useMemo(() => sources.reduce((sum, source) => sum + source.meta.length, 0), [sources]);
   const sheetInfo = useMemo(() => computeMapping(totalPages, flip), [totalPages, flip]);
   const saved = totalPages ? savedPercent(totalPages) : 50;
+  const padCount = Math.max(0, sheetInfo.padded - totalPages);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -295,7 +297,7 @@ export default function ImposePage() {
       if (token !== buildToken.current) return;
       if ((err as { code?: string })?.code === 'aborted') return;
       setError({
-        title: 'The sheets could not be imposed',
+        title: 'The booklet could not be built',
         message: err instanceof Error ? err.message : 'Please try again with different files.'
       });
     } finally {
@@ -359,7 +361,7 @@ export default function ImposePage() {
     const pdfFiles = files.filter((file) => file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf');
     const rejected = files.length - pdfFiles.length;
     if (!pdfFiles.length) {
-      setError({ title: 'These files cannot be imposed', message: 'Cut & Stack accepts PDF files. Convert other documents to PDF first.' });
+      setError({ title: 'These files cannot be folded', message: 'Booklet accepts PDF files. Convert other documents to PDF first.' });
       return;
     }
     setImporting(true);
@@ -416,14 +418,16 @@ export default function ImposePage() {
   };
 
   const removeSource = (id: string) => {
+    const target = sources.find((source) => source.id === id);
+    if (target) void destroyPdf(target.pdfjsDoc);
     setSources((current) => current.filter((source) => source.id !== id));
   };
 
   const clearAll = async () => {
     if (!sources.length) return;
     const confirmed = await askConfirm({
-      title: 'Clear the imposition?',
-      message: 'This removes every source PDF from the Cut & Stack desk. Your original files are untouched.',
+      title: 'Clear the booklet?',
+      message: 'This removes every source PDF from the Booklet desk. Your original files are untouched.',
       okLabel: 'Clear desk',
       cancelLabel: 'Keep working',
       danger: true
@@ -456,15 +460,17 @@ export default function ImposePage() {
 
   const download = () => {
     if (!output || !blob) return;
-    downloadBlob(blob, `cut-stack-2up-${paper.toLowerCase()}-${output.sheetCount}sheets.pdf`);
+    const base = sanitizeBaseName(sources.length === 1 ? sources[0].name : 'document');
+    downloadBlob(blob, `${base}-booklet-${paper.toLowerCase()}.pdf`);
   };
 
   const print = () => {
     if (!output || !blob) return;
     openBlob(blob);
-    showToast('Print-ready PDF opened in a new tab. Use your browser’s print command (Ctrl/Cmd + P).', {
-      timeout: 7000
-    });
+    showToast(
+      `Print double-sided, flip on the ${flip === 'long' ? 'long' : 'short'} edge, at 100% scale — then fold.`,
+      { timeout: 8000 }
+    );
   };
 
   const dragging = useGlobalFileDrop({
@@ -488,8 +494,8 @@ export default function ImposePage() {
       />
 
       <PageHead
-        title="Cut & stack"
-        icon="content_cut"
+        title="Booklet"
+        icon="menu_book"
         tone="impose"
         actions={
           <>
@@ -506,17 +512,35 @@ export default function ImposePage() {
       />
 
       {!sources.length ? (
-        <section className="tool-empty impose-empty">
+        <section className="tool-empty booklet-empty">
+          <div className="booklet-empty__copy">
+            <span className="eyebrow eyebrow--impose">Saddle-stitch</span>
+            <h2>One PDF in.<br />A folded booklet out.</h2>
+            <p>
+              Pages are paired two-up in fold order, padded to a multiple of four, and placed on
+              landscape sheets. Print double-sided, flip on the short edge, then fold the stack.
+            </p>
+            <div className="booklet-empty__chips">
+              <span className="chip chip--impose"><Icon name="bolt" />Automatic imposition</span>
+              <span className="chip chip--impose"><Icon name="print" />Duplex ready</span>
+              <span className="chip chip--impose"><Icon name="lock" />On-device</span>
+            </div>
+          </div>
           <DropZone
             tone="impose"
             accept=".pdf,application/pdf"
             multiple
             title="Add PDFs"
-            subtitle="2-up · duplex · print-ready"
+            subtitle="Saddle-stitch · duplex · fold"
             onFiles={(files) => void addFiles(files)}
             disabled={importing}
-            inputLabel="Add PDFs to cut and stack"
+            inputLabel="Add PDFs to make a booklet"
           />
+          <div className="booklet-empty__steps">
+            <div><span>1</span><b>Add your pages</b><em>One or more PDFs, in reading order.</em></div>
+            <div><span>2</span><b>Print duplex</b><em>Landscape sheets, short-edge flip.</em></div>
+            <div><span>3</span><b>Fold once</b><em>Nest the sheets and crease the middle.</em></div>
+          </div>
         </section>
       ) : (
         <div className="impose-workspace">
@@ -558,31 +582,42 @@ export default function ImposePage() {
                 onChange={(value) => setPaper(value)}
                 options={[{ value: 'A4', label: 'A4' }, { value: 'Letter', label: 'Letter' }]}
               />
-              <p className="opt-label">Flip</p>
+              <p className="opt-label">Duplex edge</p>
               <Segmented
-                label="Duplex flip"
+                label="Duplex edge"
                 value={flip}
                 onChange={(value) => setFlip(value)}
-                options={[{ value: 'long', label: 'Long-edge' }, { value: 'short', label: 'Short-edge' }]}
+                options={[{ value: 'short', label: 'Short-edge' }, { value: 'long', label: 'Long-edge' }]}
               />
-              <p className="impose-help">Match your printer's duplex edge.</p>
+              <p className="impose-help">
+                {flip === 'long'
+                  ? 'Long-edge printers turn the back upside down, so Bindery rotates it back for you.'
+                  : 'Short-edge is the standard booklet flip. Check your printer’s duplex setting.'}
+              </p>
               <div className="impose-switches">
                 <SwitchRow
                   id="impose-guides"
-                  title="Cut guide"
+                  title="Fold line"
+                  description="Light dashed crease down the centre."
                   checked={guides}
                   onChange={setGuides}
                 />
                 <SwitchRow
                   id="impose-numbers"
-                  title="Page numbers"
+                  title="Page labels"
+                  description="Tiny page numbers for checking the order."
                   checked={numbers}
                   onChange={setNumbers}
                 />
               </div>
               <div className="impose-layout-note">
-                <Icon name="info" />
-                <span>{totalPages} pages · {sheetInfo.sheets} sheets · {saved}%</span>
+                <Icon name="menu_book" />
+                <span>
+                  <b>{totalPages} pages → {sheetInfo.padded} booklet pages</b>
+                  {sheetInfo.sheets} {plural(sheetInfo.sheets, 'sheet')} · {sheetInfo.sides} printed sides
+                  {padCount ? ` · ${padCount} blank ${plural(padCount, 'slot')}` : ''}
+                  {saved > 0 ? ` · ${saved}% less paper` : ''}
+                </span>
               </div>
             </section>
           </div>
@@ -590,12 +625,12 @@ export default function ImposePage() {
           <section className="card impose-preview-card" aria-labelledby="impose-preview-heading">
             <div className="impose-preview-head">
               <div>
-                <h2 id="impose-preview-heading">Sheets</h2>
+                <h2 id="impose-preview-heading">Print sheets</h2>
                 <p>
                   {building
                     ? buildProgress?.detail ?? 'Building…'
                     : output
-                      ? `${output.sheetCount} sheets · ${formatBytes(output.bytes.byteLength)}`
+                      ? `${output.sheetCount} ${plural(output.sheetCount, 'sheet')} · ${output.sides} sides · ${formatBytes(output.bytes.byteLength)}`
                       : '—'}
                 </p>
               </div>
@@ -613,6 +648,30 @@ export default function ImposePage() {
               </div>
             </div>
 
+            <div className="booklet-print-guide" aria-label="Printing steps">
+              <span>
+                <Icon name="print" />
+                <b>Print duplex</b>
+                <em>Landscape · 100% scale</em>
+              </span>
+              <span>
+                <Icon name="sync_alt" />
+                <b>Flip {flip === 'long' ? 'long' : 'short'} edge</b>
+                <em>{flip === 'long' ? 'Backs are compensated' : 'Standard booklet flip'}</em>
+              </span>
+              <span>
+                <Icon name="menu_book" />
+                <b>Fold in half</b>
+                <em>Nest in sheet order</em>
+              </span>
+            </div>
+
+            {flip === 'long' ? (
+              <p className="banner banner--warning booklet-long-edge">
+                <Icon name="info" /> Long-edge duplex selected — back sides are rotated 180° so they read upright after printing.
+              </p>
+            ) : null}
+
             {building ? (
               <div className="impose-build-bar" role="status" aria-live="polite">
                 <div className="impose-build-bar__copy">
@@ -620,14 +679,14 @@ export default function ImposePage() {
                   <span>{buildProgress?.detail ?? 'Building…'}</span>
                   <b>{Math.round(buildProgress?.pct ?? 0)}%</b>
                 </div>
-                <ProgressBar value={buildProgress?.pct ?? 0} label="Imposition progress" className="progress--impose" />
+                <ProgressBar value={buildProgress?.pct ?? 0} label="Booklet progress" className="progress--impose" />
                 <button type="button" className="btn btn--text btn--sm" onClick={cancelBuild}>Stop</button>
               </div>
             ) : null}
 
             {!output && !building ? (
               <div className="empty impose-preview-empty">
-                <Icon name="splitscreen_landscape" />
+                <Icon name="menu_book" />
                 <h3>No sheets</h3>
               </div>
             ) : null}
@@ -637,19 +696,19 @@ export default function ImposePage() {
                 {output.mapping.map((sheet, index) => (
                   <article className="impose-sheet-card" key={index}>
                     <header className="impose-sheet-card__head">
-                      <b>Sheet {index + 1}</b>
+                      <b>Sheet {index + 1} of {output.sheetCount}</b>
                     </header>
                     <SheetSide
                       doc={previewDoc}
                       pageNumber={index * 2 + 1}
-                      label="Front"
+                      label="Outside"
                       mapping={sheet.front}
                       showNumbers={numbers}
                     />
                     <SheetSide
                       doc={previewDoc}
                       pageNumber={index * 2 + 2}
-                      label="Back"
+                      label="Inside"
                       mapping={sheet.back}
                       showNumbers={numbers}
                     />
@@ -673,7 +732,7 @@ export default function ImposePage() {
         </div>
       ) : null}
 
-      <Modal open={!!error} onClose={() => setError(null)} label="Cut and Stack error">
+      <Modal open={!!error} onClose={() => setError(null)} label="Booklet error">
         {error ? (
           <>
             <div className="modal__head">
@@ -686,7 +745,7 @@ export default function ImposePage() {
         ) : null}
       </Modal>
 
-      <FileDropOverlay visible={dragging} label="Drop PDFs to impose" />
+      <FileDropOverlay visible={dragging} label="Drop PDFs to fold" />
     </div>
   );
 }

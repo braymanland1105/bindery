@@ -1,26 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { computeMapping, savedPercent } from './mapping';
+import { buildBookletOrder, computeMapping, savedPercent } from './mapping';
 
-describe('cut and stack imposition', () => {
-  it('maps eight pages into two cut-and-stack sheets', () => {
-    const { sheets, mapping } = computeMapping(8, 'long');
+describe('booklet imposition', () => {
+  it('builds the saddle-stitch walk for eight pages', () => {
+    expect(buildBookletOrder(8)).toEqual([7, 0, 1, 6, 5, 2, 3, 4]);
+  });
+
+  it('pairs eight pages into two duplex sheets', () => {
+    const { sheets, sides, padded, mapping } = computeMapping(8, 'short');
     expect(sheets).toBe(2);
+    expect(sides).toBe(4);
+    expect(padded).toBe(8);
     expect(mapping).toEqual([
-      { front: [0, 4], back: [1, 5] },
-      { front: [2, 6], back: [3, 7] }
+      { front: [7, 0], back: [1, 6], backRotation: 0 },
+      { front: [5, 2], back: [3, 4], backRotation: 0 }
     ]);
   });
 
-  it('reverses back halves for short-edge duplex', () => {
-    const { mapping } = computeMapping(8, 'short');
-    expect(mapping[0].back).toEqual([5, 1]);
-    expect(mapping[1].back).toEqual([7, 3]);
+  it('pads incomplete signatures with blanks', () => {
+    const { sheets, padded, mapping } = computeMapping(6, 'short');
+    expect(sheets).toBe(2);
+    expect(padded).toBe(8);
+    expect(mapping).toEqual([
+      { front: [null, 0], back: [1, null], backRotation: 0 },
+      { front: [5, 2], back: [3, 4], backRotation: 0 }
+    ]);
   });
 
-  it('pads incomplete signatures with blanks', () => {
-    const { sheets, mapping } = computeMapping(6, 'long');
-    expect(sheets).toBe(2);
-    expect(mapping[1]).toEqual({ front: [2, null], back: [3, null] });
+  it('rotates back sides for long-edge duplex printers', () => {
+    const { mapping } = computeMapping(8, 'long');
+    expect(mapping[0].backRotation).toBe(180);
+    expect(mapping[1].backRotation).toBe(180);
+    expect(mapping[0].front).toEqual([7, 0]);
   });
 
   it('calculates paper savings relative to ordinary duplex', () => {

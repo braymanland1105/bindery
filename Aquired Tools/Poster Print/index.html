@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Poster splitter — clean extraction</title>
+    <meta
+      name="description"
+      content="Standalone extraction of the PrintReadyKit poster tiling mechanism: grid maths, overlap, cut marks, halftone dots, raster and vector PDF tiling."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <p class="eyebrow">PrintReadyKit · cleaned extraction</p>
+        <h1>Poster splitter</h1>
+        <p class="intro">
+          Print a large poster on a normal home printer. The page works out the
+          tile grid and sheet count, then builds a print-ready tiled PDF with
+          overlap, cut marks, alignment guides and an optional halftone effect.
+          Everything runs in the browser; nothing is uploaded.
+        </p>
+      </header>
+
+      <main>
+        <section class="tool-grid" aria-label="Poster settings">
+          <form class="panel controls" id="controls" autocomplete="off">
+            <div class="field-row">
+              <label class="field">
+                <span>Units</span>
+                <select id="unit">
+                  <option value="mm">Millimetres (mm)</option>
+                  <option value="cm">Centimetres (cm)</option>
+                  <option value="in">Inches (in)</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Printer paper</span>
+                <select id="paper"></select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Target poster size</span>
+              <select id="target"></select>
+              <small id="target-note" class="hint" hidden></small>
+            </label>
+
+            <div class="field-row" id="custom-size" hidden>
+              <label class="field">
+                <span>Width <em class="unit-label"></em></span>
+                <input id="custom-width" type="number" inputmode="decimal" min="20" max="5000" />
+              </label>
+              <label class="field">
+                <span>Height <em class="unit-label"></em></span>
+                <input id="custom-height" type="number" inputmode="decimal" min="20" max="5000" />
+              </label>
+            </div>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Printer margin <em class="unit-label"></em></span>
+                <input id="margin" type="number" inputmode="decimal" min="0" max="20" />
+              </label>
+              <label class="field">
+                <span>Overlap <em class="unit-label"></em></span>
+                <input id="overlap" type="number" inputmode="decimal" min="0" max="40" />
+              </label>
+            </div>
+
+            <div class="result-card" id="result" aria-live="polite"></div>
+          </form>
+
+          <div class="panel preview-panel">
+            <p class="panel-label">Tiling preview</p>
+            <div id="preview" class="preview">
+              <p class="muted">Adjust the settings to see a preview.</p>
+            </div>
+            <p id="preview-caption" class="caption"></p>
+          </div>
+        </section>
+
+        <section class="panel generate" aria-labelledby="generate-title">
+          <h2 id="generate-title">Generate the tiled PDF</h2>
+          <p class="muted">
+            Choose an image (PNG, JPG, WebP) or a PDF. The output is one PDF with
+            one page per tile, each at true scale with cut marks and alignment
+            guides. Print at 100% (“Actual size”), never “Fit”.
+          </p>
+
+          <div class="generate-grid">
+            <div class="stack">
+              <label class="field">
+                <span>Poster file</span>
+                <input
+                  id="file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,application/pdf"
+                />
+              </label>
+
+              <div id="file-info" class="file-info" hidden></div>
+
+              <label class="field" id="pdf-page-row" hidden>
+                <span>Use PDF page</span>
+                <input id="pdf-page" type="number" inputmode="numeric" min="1" value="1" />
+              </label>
+
+              <div class="field-row">
+                <label class="field">
+                  <span>Placement</span>
+                  <select id="fit">
+                    <option value="fit">Fit (whole image, white bars if needed)</option>
+                    <option value="fill">Fill (cover poster, crop edges)</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Output DPI</span>
+                  <select id="dpi">
+                    <option value="96">96 — draft</option>
+                    <option value="150" selected>150 — poster standard</option>
+                    <option value="300">300 — close viewing</option>
+                  </select>
+                </label>
+              </div>
+
+              <label class="check">
+                <input id="marks" type="checkbox" checked />
+                Cut marks, alignment guides and tile labels
+              </label>
+
+              <div class="field-row">
+                <label class="field">
+                  <span>Effect</span>
+                  <select id="effect">
+                    <option value="none">None — the picture as it is</option>
+                    <option value="black">Halftone dots, black</option>
+                    <option value="colour">Halftone dots, colour</option>
+                  </select>
+                </label>
+
+                <label class="field" id="pitch-row" hidden>
+                  <span>Dot spacing <em class="unit-label"></em></span>
+                  <select id="pitch"></select>
+                </label>
+              </div>
+
+              <div class="field-row" id="halftone-style" hidden>
+                <label class="field">
+                  <span>Shape</span>
+                  <select id="h-shape">
+                    <option value="circle">Dots</option>
+                    <option value="square">Squares</option>
+                    <option value="line">Lines</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Screen angle</span>
+                  <select id="h-angle"></select>
+                </label>
+
+                <label class="field">
+                  <span>Contrast</span>
+                  <select id="h-contrast">
+                    <option value="1">As the picture</option>
+                    <option value="1.5">Stronger</option>
+                    <option value="2.2">Strongest</option>
+                  </select>
+                </label>
+
+                <label class="check self-end">
+                  <input id="h-invert" type="checkbox" />
+                  Invert (a negative)
+                </label>
+              </div>
+
+              <label class="check" id="vector-row" hidden>
+                <input id="vector" type="checkbox" checked />
+                Keep the PDF as vector — sharp at any size, small file
+              </label>
+              <p class="hint" id="vector-hint" hidden></p>
+
+              <button id="generate" class="primary" type="button">
+                Generate tiled PDF
+              </button>
+
+              <div id="progress" class="progress-wrap" hidden>
+                <div
+                  class="progress"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                >
+                  <div id="progress-bar"></div>
+                </div>
+                <p id="progress-label" class="hint" aria-live="polite"></p>
+              </div>
+
+              <p id="error" class="error" role="alert" hidden></p>
+              <p id="done" class="done" aria-live="polite" hidden></p>
+            </div>
+
+            <aside class="assembly">
+              <h3>Assembly in four steps</h3>
+              <ol>
+                <li>
+                  <strong>Print at 100%.</strong> Print the first sheet on its own
+                  and measure the check line — 50 mm, or 2 in on Letter and
+                  Tabloid. If it is short, the page was scaled; fix that before
+                  printing the rest.
+                </li>
+                <li>
+                  <strong>Trim at the cut marks.</strong> On every tile except the
+                  left column, trim the left margin at the corner ticks. Do the
+                  same for the top margin of every row except the first.
+                </li>
+                <li>
+                  <strong>Align on the dashed guides.</strong> Lay each trimmed
+                  edge onto its neighbour so it sits on the printed dashed line;
+                  the artwork in the overlap strip lines up seamlessly.
+                </li>
+                <li>
+                  <strong>Tape from the back.</strong> Hold each joint with small
+                  tape tabs, check alignment from the front, then tape along the
+                  full joint on the back.
+                </li>
+              </ol>
+            </aside>
+          </div>
+        </section>
+
+        <section class="panel mechanism">
+          <h2>How the mechanism works</h2>
+          <div class="mechanism-grid">
+            <div>
+              <h3>1 · Grid</h3>
+              <p>
+                A run of <em>n</em> sheets exposes
+                <code>n × (paper − 2 × margin − overlap) + overlap</code>
+                millimetres, because every join shares one overlap strip. The
+                smallest <em>n</em> that covers the target is
+                <code>ceil((target − overlap) ÷ usable)</code>. Both paper
+                orientations are tried; the one with fewer sheets wins, then the
+                one that wastes less paper.
+              </p>
+            </div>
+            <div>
+              <h3>2 · Placement</h3>
+              <p>
+                The source is scaled with <code>min(target ÷ source)</code> for
+                Fit or <code>max(target ÷ source)</code> for Fill, then centred.
+                Every sheet draws the intersection of its coverage rectangle
+                with that placed artwork, so the overlap is duplicated on both
+                neighbours.
+              </p>
+            </div>
+            <div>
+              <h3>3 · Marks</h3>
+              <p>
+                Corner ticks mark the trims; a faint dashed line shows where the
+                neighbouring sheet’s trimmed edge should sit. The first sheet
+                also gets a 50 mm / 2 in ruler in the strip the next sheet will
+                cover, so a scaled print is caught before the whole poster is
+                printed.
+              </p>
+            </div>
+            <div>
+              <h3>4 · Output</h3>
+              <p>
+                Images and halftone posters are drawn to a per-sheet canvas at
+                the chosen DPI and placed on a jsPDF page. A PDF can instead be
+                clipped vector-by-vector with pdf-lib, so text and lines stay
+                sharp at any size. The halftone dot pattern is generated once for
+                the whole poster and clipped per sheet, which keeps it aligned
+                across the joins.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <p>
+          Clean extraction of the poster-splitting logic found in the saved
+          PrintReadyKit page. This copy is plain HTML, CSS and classic JavaScript:
+          double-click <code>index.html</code> — no server, no build, no npm. Original, unmodified chunks are in
+          <code>../original/</code>; the cleaned modules are in
+          <code>js/</code>.
+        </p>
+      </footer>
+    </div>
+
+    <script src="vendor/pdf.worker.min.js"></script>
+    <script src="vendor/pdf.min.js"></script>
+    <script src="vendor/pdf-assets.js"></script>
+    <script src="vendor/jspdf.umd.min.js"></script>
+    <script src="vendor/pdf-lib.min.js"></script>
+    <script src="js/units.js"></script>
+    <script src="js/layout.js"></script>
+    <script src="js/marks.js"></script>
+    <script src="js/halftone.js"></script>
+    <script src="js/pdf-shapes.js"></script>
+    <script src="js/pdf-local.js"></script>
+    <script src="js/vector-tiler.js"></script>
+    <script src="js/splitter.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>

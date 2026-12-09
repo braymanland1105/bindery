@@ -7,6 +7,7 @@ const MergePage = lazy(() => import('../features/merge/MergePage'));
 const WordPage = lazy(() => import('../features/word/WordMergePage'));
 const OptimizePage = lazy(() => import('../features/optimize/OptimizePage'));
 const ImposePage = lazy(() => import('../features/impose/ImposePage'));
+const PosterPage = lazy(() => import('../features/poster/PosterPage'));
 
 function PageFallback() {
   return (
@@ -33,7 +34,9 @@ export default function App() {
         <Route path="merge" element={<Suspense fallback={<PageFallback />}><MergePage /></Suspense>} />
         <Route path="word" element={<Suspense fallback={<PageFallback />}><WordPage /></Suspense>} />
         <Route path="optimize" element={<Suspense fallback={<PageFallback />}><OptimizePage /></Suspense>} />
-        <Route path="cut-stack" element={<Suspense fallback={<PageFallback />}><ImposePage /></Suspense>} />
+        <Route path="booklet" element={<Suspense fallback={<PageFallback />}><ImposePage /></Suspense>} />
+        <Route path="poster" element={<Suspense fallback={<PageFallback />}><PosterPage /></Suspense>} />
+        <Route path="cut-stack" element={<Navigate to="/booklet" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
