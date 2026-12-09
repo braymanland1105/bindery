@@ -329,18 +329,22 @@ export async function renderPosterPreview(
   ctx.strokeStyle = '#c8401c';
   ctx.lineWidth = 1;
   ctx.setLineDash([5, 4]);
-  for (let col = 1; col < plan.cols; col += 1) {
+  const usedX0 = plan.usedColStart * plan.stepX * scale;
+  const usedX1 = usedX0 + plan.usedW * scale;
+  const usedY0 = plan.usedRowStart * plan.stepY * scale;
+  const usedY1 = usedY0 + plan.usedH * scale;
+  for (let col = plan.usedColStart + 1; col <= plan.usedColEnd; col += 1) {
     const x = Math.min(col * plan.stepX, plan.targetW) * scale;
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
+    ctx.moveTo(x, usedY0);
+    ctx.lineTo(x, usedY1);
     ctx.stroke();
   }
-  for (let row = 1; row < plan.rows; row += 1) {
+  for (let row = plan.usedRowStart + 1; row <= plan.usedRowEnd; row += 1) {
     const y = Math.min(row * plan.stepY, plan.targetH) * scale;
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
+    ctx.moveTo(usedX0, y);
+    ctx.lineTo(usedX1, y);
     ctx.stroke();
   }
   ctx.setLineDash([]);
@@ -1040,7 +1044,7 @@ async function buildVectorTiles(options: {
     }
 
     const shapes: MarkShape[] = [];
-    if (tile.index === 0 && options.firstTileShapes) shapes.push(...options.firstTileShapes);
+    if (tileIndex === 0 && options.firstTileShapes) shapes.push(...options.firstTileShapes);
     if (options.marks) {
       shapes.push(
         ...makeTileMarks({
@@ -1048,10 +1052,10 @@ async function buildVectorTiles(options: {
           tileH: plan.tileH,
           margin: plan.margin,
           overlap: plan.overlap,
-          row: tile.row,
-          col: tile.col,
-          rows: plan.rows,
-          cols: plan.cols
+          row: tile.row - plan.usedRowStart,
+          col: tile.col - plan.usedColStart,
+          rows: plan.usedRows,
+          cols: plan.usedCols
         })
       );
     }
@@ -1186,7 +1190,7 @@ async function buildRasterTiles(options: {
     }
 
     const shapes: MarkShape[] = [];
-    if (tile.index === 0 && options.firstTileShapes) shapes.push(...options.firstTileShapes);
+    if (index === 0 && options.firstTileShapes) shapes.push(...options.firstTileShapes);
     if (options.marks) {
       shapes.push(
         ...makeTileMarks({
@@ -1194,10 +1198,10 @@ async function buildRasterTiles(options: {
           tileH: plan.tileH,
           margin: plan.margin,
           overlap: plan.overlap,
-          row: tile.row,
-          col: tile.col,
-          rows: plan.rows,
-          cols: plan.cols
+          row: tile.row - plan.usedRowStart,
+          col: tile.col - plan.usedColStart,
+          rows: plan.usedRows,
+          cols: plan.usedCols
         })
       );
     }
@@ -1256,8 +1260,8 @@ export async function generatePosterPdf(options: {
     tileH: plan.tileH,
     margin: plan.margin,
     overlap: plan.overlap,
-    rows: plan.rows,
-    cols: plan.cols,
+    rows: plan.usedRows,
+    cols: plan.usedCols,
     inches: options.paperSlug === 'letter' || options.paperSlug === 'tabloid'
   });
   const firstTileShapes = marks ? ruler : null;
@@ -1315,8 +1319,8 @@ export async function generatePosterPdf(options: {
   return {
     bytes,
     sheets: plan.sheets,
-    cols: plan.cols,
-    rows: plan.rows,
+    cols: plan.usedCols,
+    rows: plan.usedRows,
     orientation: plan.orientation,
     elapsed: (performance.now() - start) / 1000
   };

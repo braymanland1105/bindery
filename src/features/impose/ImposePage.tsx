@@ -460,8 +460,8 @@ export default function ImposePage() {
 
   const download = () => {
     if (!output || !blob) return;
-    const base = sanitizeBaseName(sources.length === 1 ? sources[0].name : 'document');
-    downloadBlob(blob, `${base}-booklet-${paper.toLowerCase()}.pdf`);
+    const base = sanitizeBaseName(sources[0]?.name ?? 'document');
+    downloadBlob(blob, `${base}-booklet.pdf`);
   };
 
   const print = () => {

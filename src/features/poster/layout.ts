@@ -238,9 +238,21 @@ export type PosterTile = {
 
 export type PosterPlan = {
   orientation: PaperOrientation;
+  /** Full rectangular grid needed to span the target. */
   cols: number;
   rows: number;
+  /** Sheets that actually contain artwork. Blank sheets are omitted. */
   sheets: number;
+  fullSheets: number;
+  usedCols: number;
+  usedRows: number;
+  usedColStart: number;
+  usedRowStart: number;
+  usedColEnd: number;
+  usedRowEnd: number;
+  /** Size of the block of paper that will actually be printed. */
+  usedW: number;
+  usedH: number;
   tileW: number;
   tileH: number;
   targetW: number;
@@ -252,54 +264,35 @@ export type PosterPlan = {
   stepX: number;
   stepY: number;
   placement: ReturnType<typeof calculatePlacement>;
+  /** Only tiles that contain artwork, in reading order. */
   tiles: PosterTile[];
 };
 
-export function planPoster(options: {
-  targetW: number;
-  targetH: number;
-  paperW: number;
-  paperH: number;
-  margin?: number;
-  overlap?: number;
-  fitMode?: FitMode;
-  orientation?: PageOrientation;
-  sourceW: number;
-  sourceH: number;
-}): PosterPlan | null {
-  const margin = options.margin ?? DEFAULT_MARGIN_MM;
-  const overlap = options.overlap ?? DEFAULT_OVERLAP_MM;
-  const grid = calculateGrid(
-    options.targetW,
-    options.targetH,
-    options.paperW,
-    options.paperH,
-    margin,
-    overlap,
-    options.orientation ?? 'auto'
-  );
-  if (!grid) return null;
+type RawGrid = NonNullable<ReturnType<typeof gridForOrientation>>;
 
-  const placement = calculatePlacement(
-    options.sourceW,
-    options.sourceH,
-    options.targetW,
-    options.targetH,
-    options.fitMode ?? 'fit'
-  );
-
+function buildPlanForGrid(
+  grid: RawGrid,
+  options: {
+    targetW: number;
+    targetH: number;
+    margin: number;
+    overlap: number;
+    placement: NonNullable<ReturnType<typeof calculatePlacement>>;
+  }
+): PosterPlan {
+  const { targetW, targetH, margin, overlap, placement } = options;
   const printableW = grid.tileW - 2 * margin;
   const printableH = grid.tileH - 2 * margin;
   const stepX = printableW - overlap;
   const stepY = printableH - overlap;
-  const tiles: PosterTile[] = [];
+  const allTiles: PosterTile[] = [];
 
   for (let row = 0; row < grid.rows; row += 1) {
     for (let col = 0; col < grid.cols; col += 1) {
       const posterX = col * stepX;
       const posterY = row * stepY;
-      const coverageX1 = Math.min(posterX + printableW, options.targetW);
-      const coverageY1 = Math.min(posterY + printableH, options.targetH);
+      const coverageX1 = Math.min(posterX + printableW, targetW);
+      const coverageY1 = Math.min(posterY + printableH, targetH);
 
       const tile: PosterTile = {
         index: row * grid.cols + col,
@@ -316,41 +309,59 @@ export function planPoster(options: {
         dest: null
       };
 
-      if (placement) {
-        const art = intersection(
-          { x0: posterX, y0: posterY, x1: coverageX1, y1: coverageY1 },
-          {
-            x0: placement.imgX0,
-            y0: placement.imgY0,
-            x1: placement.imgX0 + placement.dispW,
-            y1: placement.imgY0 + placement.dispH
-          }
-        );
-        if (art) {
-          tile.art = art;
-          tile.source = {
-            x: (art.x0 - placement.imgX0) / placement.scale,
-            y: (art.y0 - placement.imgY0) / placement.scale,
-            w: (art.x1 - art.x0) / placement.scale,
-            h: (art.y1 - art.y0) / placement.scale
-          };
-          tile.dest = {
-            x: margin + (art.x0 - posterX),
-            y: margin + (art.y0 - posterY),
-            w: art.x1 - art.x0,
-            h: art.y1 - art.y0
-          };
+      const art = intersection(
+        { x0: posterX, y0: posterY, x1: coverageX1, y1: coverageY1 },
+        {
+          x0: placement.imgX0,
+          y0: placement.imgY0,
+          x1: placement.imgX0 + placement.dispW,
+          y1: placement.imgY0 + placement.dispH
         }
+      );
+      if (art) {
+        tile.art = art;
+        tile.source = {
+          x: (art.x0 - placement.imgX0) / placement.scale,
+          y: (art.y0 - placement.imgY0) / placement.scale,
+          w: (art.x1 - art.x0) / placement.scale,
+          h: (art.y1 - art.y0) / placement.scale
+        };
+        tile.dest = {
+          x: margin + (art.x0 - posterX),
+          y: margin + (art.y0 - posterY),
+          w: art.x1 - art.x0,
+          h: art.y1 - art.y0
+        };
       }
 
-      tiles.push(tile);
+      allTiles.push(tile);
     }
   }
 
+  const tiles = allTiles.filter((tile) => tile.art !== null);
+  const usedColStart = tiles.length ? Math.min(...tiles.map((tile) => tile.col)) : 0;
+  const usedRowStart = tiles.length ? Math.min(...tiles.map((tile) => tile.row)) : 0;
+  const usedColEnd = tiles.length ? Math.max(...tiles.map((tile) => tile.col)) : -1;
+  const usedRowEnd = tiles.length ? Math.max(...tiles.map((tile) => tile.row)) : -1;
+  const usedX0 = usedColStart * stepX;
+  const usedY0 = usedRowStart * stepY;
+  const usedX1 = tiles.length ? Math.min(usedColEnd * stepX + printableW, targetW) : 0;
+  const usedY1 = tiles.length ? Math.min(usedRowEnd * stepY + printableH, targetH) : 0;
+
   return {
     ...grid,
-    targetW: options.targetW,
-    targetH: options.targetH,
+    sheets: tiles.length,
+    fullSheets: allTiles.length,
+    usedCols: tiles.length ? usedColEnd - usedColStart + 1 : 0,
+    usedRows: tiles.length ? usedRowEnd - usedRowStart + 1 : 0,
+    usedColStart,
+    usedRowStart,
+    usedColEnd,
+    usedRowEnd,
+    usedW: Math.max(0, usedX1 - usedX0),
+    usedH: Math.max(0, usedY1 - usedY0),
+    targetW,
+    targetH,
     margin,
     overlap,
     printableW,
@@ -360,6 +371,58 @@ export function planPoster(options: {
     placement,
     tiles
   };
+}
+
+function usedPaperArea(plan: PosterPlan): number {
+  return plan.usedW * plan.usedH;
+}
+
+export function planPoster(options: {
+  targetW: number;
+  targetH: number;
+  paperW: number;
+  paperH: number;
+  margin?: number;
+  overlap?: number;
+  fitMode?: FitMode;
+  orientation?: PageOrientation;
+  sourceW: number;
+  sourceH: number;
+}): PosterPlan | null {
+  const margin = options.margin ?? DEFAULT_MARGIN_MM;
+  const overlap = options.overlap ?? DEFAULT_OVERLAP_MM;
+  const placement = calculatePlacement(
+    options.sourceW,
+    options.sourceH,
+    options.targetW,
+    options.targetH,
+    options.fitMode ?? 'fit'
+  );
+  if (!placement) return null;
+
+  const requested = options.orientation ?? 'auto';
+  const orientations: PaperOrientation[] = requested === 'auto' ? ['portrait', 'landscape'] : [requested];
+  const plans = orientations
+    .map((orientation) => {
+      const grid = gridForOrientation(
+        options.targetW,
+        options.targetH,
+        options.paperW,
+        options.paperH,
+        margin,
+        overlap,
+        orientation
+      );
+      return grid ? buildPlanForGrid(grid, { targetW: options.targetW, targetH: options.targetH, margin, overlap, placement }) : null;
+    })
+    .filter((plan): plan is PosterPlan => plan !== null);
+
+  if (!plans.length) return null;
+  if (plans.length === 1) return plans[0];
+
+  // Auto mode compares the paper that will really be printed, not the empty
+  // rows and columns that surround fitted artwork.
+  return plans.sort((a, b) => a.sheets - b.sheets || usedPaperArea(a) - usedPaperArea(b))[0];
 }
 
 export function imageDpi(

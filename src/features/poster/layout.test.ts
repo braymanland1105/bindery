@@ -55,6 +55,47 @@ describe('poster tiling layout', () => {
     expect(portrait!.tileH).toBe(297);
   });
 
+  it('omits blank sheets from the plan', () => {
+    const plan = planPoster({
+      targetW: 594,
+      targetH: 841,
+      paperW: a4.w,
+      paperH: a4.h,
+      margin: 5,
+      overlap: 10,
+      orientation: 'portrait',
+      fitMode: 'fit',
+      sourceW: 1800,
+      sourceH: 600
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.fullSheets).toBe(12);
+    expect(plan!.sheets).toBe(4);
+    expect(plan!.usedCols).toBe(4);
+    expect(plan!.usedRows).toBe(1);
+    expect(plan!.tiles).toHaveLength(4);
+    expect(plan!.tiles.every((tile) => tile.art !== null)).toBe(true);
+  });
+
+  it('auto-selects orientation using the sheets that really print', () => {
+    const plan = planPoster({
+      targetW: 594,
+      targetH: 841,
+      paperW: a4.w,
+      paperH: a4.h,
+      margin: 5,
+      overlap: 10,
+      orientation: 'auto',
+      fitMode: 'fit',
+      sourceW: 1800,
+      sourceH: 600
+    });
+    expect(plan).not.toBeNull();
+    expect(plan!.orientation).toBe('portrait');
+    expect(plan!.sheets).toBe(4);
+    expect(plan!.sheets).toBeLessThan(plan!.fullSheets);
+  });
+
   it('places fit and fill artwork differently', () => {
     const fit = planPoster({
       targetW: 400,

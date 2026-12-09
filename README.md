@@ -6,7 +6,7 @@ A single, local-first web app that combines five document tools:
 - **Word** — append DOCX files into one real Word document, preserving styles, numbering, images, hyperlinks, bookmarks, and section page sizes. Every source and the merged result preview through the Word-to-PDF engine.
 - **Optimize & OCR** — preserve text and vectors in Smart mode, recompress oversized images, deduplicate repeated images, strip metadata, or rebuild pages in Raster mode. Add an invisible, searchable English OCR layer to scans.
 - **Booklet** — saddle-stitch imposition with automatic padding to a multiple of four, landscape duplex sheets, fold lines, page labels, long-edge compensation, automatic previews, drag reordering, and cancellation.
-- **Poster** — tile a PDF page or image across true-scale sheets with overlap, cut marks, alignment guides, a scale ruler, automatic or forced portrait/landscape pages, optional halftone effects, and vector PDF output.
+- **Poster** — tile a PDF page or image across true-scale sheets with overlap, cut marks, alignment guides, a scale ruler, automatic or forced portrait/landscape pages, blank-page skipping, optional halftone effects, and vector PDF output.
 
 Everything runs in the browser. Files are never uploaded. PDF/DOCX/image libraries, fonts, PDF.js assets, and OCR runtime/data are bundled locally. The app shell and optimizer remain usable offline after the first visit; heavy Word/OCR assets are cached the first time those paths are used.
 

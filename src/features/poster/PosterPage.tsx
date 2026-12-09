@@ -811,8 +811,8 @@ export default function PosterPage() {
                 />
                 <p className="poster-help">
                   {orientation === 'auto'
-                    ? 'Auto picks the orientation that needs the fewest sheets.'
-                    : `${orientation === 'landscape' ? 'Landscape' : 'Portrait'} pages are forced — set your printer to match.`}
+                    ? 'Auto picks the orientation that prints the fewest sheets; blank pages are skipped.'
+                    : `${orientation === 'landscape' ? 'Landscape' : 'Portrait'} pages are forced — blank pages outside the artwork are still skipped.`}
                 </p>
               </div>
 
@@ -990,7 +990,11 @@ export default function PosterPage() {
                 <h2 id="poster-preview-heading">Poster preview</h2>
                 <p>
                   {plan
-                    ? `${plan.cols} × ${plan.rows} grid · ${plan.sheets} ${plural(plan.sheets, 'sheet')} · ${plan.orientation} pages`
+                    ? `${plan.usedCols} × ${plan.usedRows} used grid · ${plan.sheets} ${plural(plan.sheets, 'sheet')} · ${plan.orientation} pages${
+                        plan.fullSheets > plan.sheets
+                          ? ` · ${plan.fullSheets - plan.sheets} blank ${plural(plan.fullSheets - plan.sheets, 'page')} skipped`
+                          : ''
+                      }`
                     : 'Adjust the margin and overlap so the paper has printable area.'}
                 </p>
               </div>
@@ -1018,7 +1022,7 @@ export default function PosterPage() {
               />
               <span className="poster-canvas-badge">
                 <Icon name="crop_free" />
-                {plan ? `${plan.cols} × ${plan.rows}` : '—'}
+                {plan ? `${plan.usedCols} × ${plan.usedRows}` : '—'}
               </span>
             </div>
 
@@ -1028,16 +1032,16 @@ export default function PosterPage() {
                 <span>{plan && plan.sheets === 1 ? 'sheet' : 'sheets'}</span>
               </div>
               <div>
-                <b>{plan ? `${plan.cols} × ${plan.rows}` : '—'}</b>
-                <span>tile grid</span>
+                <b>{plan ? `${plan.usedCols} × ${plan.usedRows}` : '—'}</b>
+                <span>used grid</span>
               </div>
               <div>
                 <b>{plan ? `${formatLength(plan.tileW, unit)} × ${formatLength(plan.tileH, unit)}` : '—'}</b>
                 <span>each page · {unit}</span>
               </div>
               <div>
-                <b>{`${formatLength(target.w, unit)} × ${formatLength(target.h, unit)}`}</b>
-                <span>poster · {unit}</span>
+                <b>{plan ? `${formatLength(plan.usedW, unit)} × ${formatLength(plan.usedH, unit)}` : '—'}</b>
+                <span>printed block · {unit}</span>
               </div>
             </div>
 

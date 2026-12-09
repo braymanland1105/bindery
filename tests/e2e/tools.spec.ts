@@ -131,6 +131,7 @@ test('booklet demo auto-builds saddle-stitch sheets', async ({ page }) => {
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: /Download/ }).click();
   const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('bindery-demo-8-pages-booklet.pdf');
   const bytes = new Uint8Array(await fs.readFile((await download.path())!));
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   expect(doc.getPageCount()).toBe(4);
@@ -202,6 +203,26 @@ test('poster tiles a PDF into forced landscape pages', async ({ page }) => {
   const text = await extractText(bytes);
   expect(text).toContain('The quick brown fox jumps over the lazy dog.');
   expect(text).toContain('Row 1 of 5');
+});
+
+test('poster skips blank sheets and auto-picks an efficient orientation', async ({ page }) => {
+  test.slow();
+  await page.goto('/#/poster');
+  await page.locator('.poster-page > input[type=file]').setInputFiles(fixture('noise.png'));
+  await expect(page.locator('.poster-source__copy strong')).toContainText('noise.png', { timeout: 30_000 });
+  await page.selectOption('#poster-target', 'custom');
+  await page.fill('#poster-custom-w', '1200');
+  await page.fill('#poster-custom-h', '400');
+  await expect(page.locator('.poster-preview-head')).toContainText('blank pages skipped', { timeout: 20_000 });
+  await expect(page.locator('.poster-preview-head')).toContainText('6 sheets');
+  await page.getByRole('button', { name: /Generate poster PDF/ }).click();
+  await expect(page.locator('.poster-result')).toContainText('6 sheets', { timeout: 60_000 });
+  const downloadPromise = page.waitForEvent('download');
+  await page.locator('.poster-preview-actions').getByRole('button', { name: /Download/ }).click();
+  const download = await downloadPromise;
+  const bytes = new Uint8Array(await fs.readFile((await download.path())!));
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  expect(doc.getPageCount()).toBe(6);
 });
 
 test('Word documents become paginated, selectable PDFs', async ({ page }) => {
